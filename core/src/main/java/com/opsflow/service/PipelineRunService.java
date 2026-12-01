@@ -151,7 +151,7 @@ public interface PipelineRunService {
     List<RollbackCandidateDTO> listRollbackCandidates(Long jobId);
 
     /**
-     * 回滚：在原 Job 上更新目标镜像，仅重跑 CD 步骤（不新建 Job）
+     * 回滚：新建一条回滚记录部署所选历史镜像，仅跑 CD 步骤（原 Job 不变）；上线任务创建的 Job 不能在这里回滚
      */
     BuildResponse rollbackPipelineJob(Long jobId, RollbackRequest request);
 

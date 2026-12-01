@@ -735,6 +735,38 @@ window.reloadActiveSection = reloadActiveSection;
 let modalReturnFocus = null;
 /** 当前弹窗在切换语言时的重绘回调（showModal 的 options.onLocaleChange） */
 let modalLocaleRefresh = null;
+/** 触发元素的重新定位信息：列表重绘把原元素换掉后，按它在新 DOM 里找回「同一个」按钮 */
+let modalReturnLocator = null;
+
+/**
+ * 记下能在重绘后找回元素的特征：id，或标签 + onclick（行按钮的 onclick 带记录 id，与语言无关）+ class
+ * （同一行里名称链接和「详情」按钮的 onclick 可能相同，靠 class 区分）
+ */
+function describeFocusTarget(el) {
+    if (el.id) return { id: el.id };
+    const onclick = el.getAttribute && el.getAttribute('onclick');
+    return onclick ? { tag: el.tagName, onclick, className: el.className } : null;
+}
+
+/** 原元素已不在页面时找替身：唯一匹配才用（宁可不还也不还错）；找不到退回当前页面区块 */
+function resolveModalReturnFocus(el, locator) {
+    if (el && document.contains(el)) return el;
+    if (locator && locator.id) {
+        const byId = document.getElementById(locator.id);
+        if (byId) return byId;
+    } else if (locator && locator.onclick) {
+        let hits = Array.from(document.querySelectorAll(locator.tag))
+            .filter(n => n.getAttribute('onclick') === locator.onclick && !n.disabled);
+        if (hits.length > 1) hits = hits.filter(n => n.className === locator.className);
+        if (hits.length === 1) return hits[0];
+    }
+    const section = document.querySelector('.content-section.active');
+    if (section) {
+        if (!section.hasAttribute('tabindex')) section.setAttribute('tabindex', '-1');
+        return section;
+    }
+    return null;
+}
 
 function isGenericModalOpen() {
     const container = document.getElementById('modalContainer');
@@ -755,6 +787,7 @@ function showModal(title, content, onConfirm, options) {
     if (!isGenericModalOpen()) {
         const active = document.activeElement;
         modalReturnFocus = active && active !== document.body ? active : null;
+        modalReturnLocator = modalReturnFocus ? describeFocusTarget(modalReturnFocus) : null;
     }
     modalContainer.innerHTML = `
         <div class="modal-overlay" data-generic-modal onclick="closeModal(event)">
@@ -903,10 +936,10 @@ function closeModal(event) {
     window.currentModalConfirm = null;
     modalLocaleRefresh = null;
     resetModalDirtyState();
-    const returnTo = modalReturnFocus;
+    const returnTo = wasOpen ? resolveModalReturnFocus(modalReturnFocus, modalReturnLocator) : null;
     modalReturnFocus = null;
-    // 触发元素还在页面上才还焦点（列表重绘后原按钮已经没了）
-    if (wasOpen && returnTo && document.contains(returnTo) && typeof returnTo.focus === 'function') {
+    modalReturnLocator = null;
+    if (returnTo && typeof returnTo.focus === 'function') {
         returnTo.focus({ preventScroll: true });
     }
 }

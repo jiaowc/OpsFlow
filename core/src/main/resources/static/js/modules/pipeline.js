@@ -167,6 +167,9 @@ function getPipelineRollbackButtonTitle(job) {
     if (job.building) {
         return t('pipeline.rollback.running');
     }
+    if (job.managedJob) {
+        return t('pipeline.rollback.managed');
+    }
     if (job.rollbackable) {
         return t('pipeline.rollback.hint');
     }

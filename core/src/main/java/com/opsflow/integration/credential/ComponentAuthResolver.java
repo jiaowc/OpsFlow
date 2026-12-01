@@ -2,6 +2,7 @@ package com.opsflow.integration.credential;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.opsflow.common.constant.ComponentAuthTypes;
 import com.opsflow.dao.mapper.CredentialMapper;
 import com.opsflow.dao.model.Credential;
 import lombok.extern.slf4j.Slf4j;
@@ -50,6 +51,10 @@ public class ComponentAuthResolver {
     private ResolvedAuth fromComponent(com.opsflow.dao.model.Component component) {
         ResolvedAuth resolved = new ResolvedAuth();
         resolved.setAuthType(component.getAuthType());
+        // 无需认证：即使库里残留旧的 auth_config 也不用，按匿名处理
+        if (ComponentAuthTypes.isNone(component.getAuthType())) {
+            return resolved;
+        }
         resolved.setAuthConfig(parseConfig(component.getAuthConfig()));
         return resolved;
     }

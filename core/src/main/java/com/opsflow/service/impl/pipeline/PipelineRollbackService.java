@@ -3,16 +3,15 @@ package com.opsflow.service.impl.pipeline;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opsflow.api.dto.BuildResponse;
-import com.opsflow.api.dto.PipelineStepDTO;
 import com.opsflow.api.dto.RollbackCandidateDTO;
 import com.opsflow.api.dto.RollbackRequest;
 import com.opsflow.common.constant.BuildStatus;
 import com.opsflow.common.constant.PipelineTypes;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.util.BuildJobCreatorUtils;
+import com.opsflow.common.util.JobNumberGenerator;
 import com.opsflow.dao.mapper.*;
 import com.opsflow.dao.model.*;
-import com.opsflow.integration.pipeline.StageLogStore;
-import com.opsflow.service.PipelineStepResolveService;
 import com.opsflow.service.ProjectAccessService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,17 +23,16 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
- * 流水线回滚：列出可回滚的历史镜像版本，在原 Job 上回滚到所选版本。
+ * 流水线回滚：列出可回滚的历史镜像版本，新建一条回滚记录部署所选版本（原 Job 保持不变）。
  * <p>由 {@link com.opsflow.service.impl.PipelineRunServiceImpl} 拆分而来，行为保持不变。</p>
  */
 @Slf4j
 @Component
 public class PipelineRollbackService {
-    @Autowired
-    private BuildJobMapper buildJobMapper;
+    static final String MANAGED_JOB_ROLLBACK_MESSAGE = "该任务由上线任务创建，请在上线任务里处理";
 
     @Autowired
-    private BuildJobStageMapper buildJobStageMapper;
+    private BuildJobMapper buildJobMapper;
 
     @Autowired
     private EnvMapper envMapper;
@@ -44,12 +42,6 @@ public class PipelineRollbackService {
 
     @Autowired
     private BuildJobLifecycleNotifier lifecycleNotifier;
-
-    @Autowired
-    private PipelineStepResolveService pipelineStepResolveService;
-
-    @Autowired
-    private StageLogStore stageLogStore;
 
     @Autowired
     private ProjectAccessService projectAccessService;
@@ -114,6 +106,10 @@ public class PipelineRollbackService {
         projectAccessService.assertCanOperateService(ref.getServiceId());
         BuildJob anchor = support.resolveAnchorJob(ref);
         BuildJob latest = support.resolveLatestJobInGroup(anchor);
+        // 上线任务创建的 Job 回滚要走上线任务（审批、记录），不能在流水线视图直接回滚
+        if (support.isManagedJob(ref) || support.isManagedJob(latest)) {
+            throw new BusinessException(MANAGED_JOB_ROLLBACK_MESSAGE);
+        }
         if (support.isGroupRunning(anchor)) {
             throw new BusinessException("任务正在运行中，请稍后再试");
         }
@@ -178,96 +174,52 @@ public class PipelineRollbackService {
         params.put("rollbackFromJobId", String.valueOf(source.getId()));
         params.put("rollbackFromImage", currentImage != null ? currentImage : "");
 
-        // 在原 Job 上更新镜像与参数，不新建任务
-        latest.setImageTag(imageTag);
-        latest.setImageFullName(imageFullName);
-        latest.setBranch(imageTag);
-        latest.setGitType("tag");
-        latest.setErrorMessage(null);
-        latest.setEndTime(null);
-        latest.setStatus(BuildStatus.PENDING);
-        latest.setUpdateTime(LocalDateTime.now());
+        // 新建一条回滚记录，原 Job 的镜像、分支、状态和日志保持不变
+        BuildJob rollbackJob = new BuildJob();
+        rollbackJob.setJobNumber(JobNumberGenerator.generateBuildJobNumber());
+        rollbackJob.setTaskName(latest.getTaskName());
+        rollbackJob.setServiceId(latest.getServiceId());
+        rollbackJob.setEnvId(latest.getEnvId());
+        rollbackJob.setPipelineTemplateId(latest.getPipelineTemplateId());
+        // 分支照抄原 Job（不能写成镜像 tag），回滚后再「Run」拉的代码和回滚前一致
+        rollbackJob.setBranch(latest.getBranch());
+        rollbackJob.setGitType(latest.getGitType());
+        rollbackJob.setNextBranch(latest.getNextBranch());
+        rollbackJob.setNextGitType(latest.getNextGitType());
+        rollbackJob.setImageTag(imageTag);
+        rollbackJob.setImageFullName(imageFullName);
+        rollbackJob.setStatus(BuildStatus.PENDING);
         try {
-            latest.setBuildParameters(objectMapper.writeValueAsString(params));
+            rollbackJob.setBuildParameters(objectMapper.writeValueAsString(params));
         } catch (Exception e) {
             throw new BusinessException("序列化回滚参数失败");
         }
-        buildJobMapper.updateById(latest);
+        BuildJobCreatorUtils.stampCreator(objectMapper, rollbackJob,
+                support.getCurrentUserId(), support.getCurrentUsername());
+        buildJobMapper.insert(rollbackJob);
 
-        resetCdStagesForRollback(latest.getId(), origin);
+        // 扩展同步自己的状态，和回滚同一事务
+        lifecycleNotifier.rollbackStarted(rollbackJob);
 
-        // 扩展（如上线任务）同步自己的状态，和回滚同一事务
-        lifecycleNotifier.rollbackStarted(latest);
-
-        log.info("原 Job 回滚启动: jobId={}, fromJobId={}, image={}", latest.getId(), source.getId(), imageFullName);
-        runner.launchJob(latest.getId());
+        log.info("回滚启动: 新 jobId={}, 原 jobId={}, fromJobId={}, image={}",
+                rollbackJob.getId(), latest.getId(), source.getId(), imageFullName);
+        runner.launchJob(rollbackJob.getId());
 
         BuildResponse response = new BuildResponse();
-        response.setJobId(latest.getId());
-        response.setJobNumber(latest.getJobNumber());
-        response.setTaskName(latest.getTaskName());
+        response.setJobId(rollbackJob.getId());
+        response.setJobNumber(rollbackJob.getJobNumber());
+        response.setTaskName(rollbackJob.getTaskName());
         response.setStatus(BuildStatus.BUILDING);
         response.setImageTag(imageTag);
         response.setStartTime(LocalDateTime.now());
         return response;
     }
 
-    /**
-     * 回滚前仅重置 CD 阶段为 PENDING，CI 阶段保留原成功记录。
-     */
-    private void resetCdStagesForRollback(Long buildJobId, Pipeline pipeline) {
-        List<PipelineStepDTO> steps;
-        try {
-            steps = pipelineStepResolveService.resolveSteps(support.parseSteps(pipeline.getStepsConfig()));
-        } catch (Exception e) {
-            throw new BusinessException("解析 Pipeline 步骤失败: " + e.getMessage());
-        }
-        if (steps.isEmpty()) {
-            return;
-        }
-        Map<Integer, BuildJobStage> stageByOrder = support.loadOrCreateStageRecords(buildJobId, steps);
-        LocalDateTime now = LocalDateTime.now();
-        for (PipelineStepDTO step : steps) {
-            int order = step.getOrder() != null ? step.getOrder() : 0;
-            BuildJobStage stage = stageByOrder.get(order);
-            if (stage == null) {
-                continue;
-            }
-            if (isCiOnlyStepType(step.getStepType())) {
-                continue;
-            }
-            stage.setStatus("PENDING");
-            stage.setDurationMs(0L);
-            stage.setErrorMessage(null);
-            stage.setStartTime(null);
-            stage.setEndTime(null);
-            stage.setLogPreview(null);
-            // 保留 logPath，执行时 onStageStart 会覆盖写入新日志
-            if (stage.getLogPath() == null || stage.getLogPath().isEmpty()) {
-                stage.setLogPath(stageLogStore.relativePath(buildJobId, stage.getId()));
-            }
-            stage.setUpdateTime(now);
-            buildJobStageMapper.updateById(stage);
-        }
-    }
-
-    boolean isCiOnlyStepType(String stepType) {
-        if (stepType == null) {
-            return false;
-        }
-        String t = stepType.trim().toLowerCase();
-        return "checkout".equals(t)
-            || "build".equals(t)
-            || "clean".equals(t)
-            || "clean_workspace".equals(t)
-            || "docker_build".equals(t)
-            || "docker-build".equals(t)
-            || "push_image".equals(t)
-            || "push-image".equals(t);
-    }
-
     public boolean canRollback(BuildJob latest) {
         if (latest == null || latest.getServiceId() == null || latest.getEnvId() == null) {
+            return false;
+        }
+        if (support.isManagedJob(latest)) {
             return false;
         }
         if (latest.getPipelineTemplateId() == null) {

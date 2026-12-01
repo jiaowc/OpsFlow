@@ -147,9 +147,14 @@ public class NativePipelineExecutor implements PipelineExecutor {
                 int stepOrder = step.getOrder() != null ? step.getOrder() : currentStepIndex;
                 PipelineStageListener stageListener = context.getStageListener();
 
-                // 回滚：跳过纯 CI 步骤，保留原 Job 上已成功的构建阶段，不改写其状态
+                // 回滚：跳过纯 CI 步骤（直接部署选中的历史镜像），阶段标成已跳过
                 if (rollbackRun && isCiOnlyStep(step.getStepType())) {
                     log.info("回滚任务跳过 CI 步骤 [{}]: {}", step.getStepName(), step.getStepType());
+                    if (stageListener != null) {
+                        String image = context.getParameters().get("imageFullName");
+                        stageListener.onStageSkipped(stepOrder, "回滚：跳过构建步骤，沿用镜像 "
+                            + (image != null ? image : "-"));
+                    }
                     continue;
                 }
 
@@ -431,7 +436,7 @@ public class NativePipelineExecutor implements PipelineExecutor {
     /**
      * 回滚时跳过的纯 CI 步骤（不重新拉代码/构建/推镜像）
      */
-    private boolean isCiOnlyStep(String stepType) {
+    static boolean isCiOnlyStep(String stepType) {
         if (stepType == null) {
             return false;
         }

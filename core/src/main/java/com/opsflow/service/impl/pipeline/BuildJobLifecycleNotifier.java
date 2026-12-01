@@ -54,7 +54,7 @@ public class BuildJobLifecycleNotifier {
         }
     }
 
-    /** 回滚即将重新执行原 Job；和回滚同一事务，异常向上抛出 */
+    /** 回滚记录已建好、即将执行；和回滚同一事务，异常向上抛出 */
     public void rollbackStarted(BuildJob job) {
         for (BuildJobLifecycleListener listener : listeners()) {
             listener.onRollbackStarted(job);

@@ -82,17 +82,6 @@ class PipelineSplitLogicTest {
     // ---------- PipelineRollbackService ----------
 
     @Test
-    void ciOnlyStepTypesAreKeptOnRollback() {
-        PipelineRollbackService rollback = new PipelineRollbackService();
-        for (String t : Arrays.asList("checkout", "BUILD", " docker_build ", "push-image", "clean_workspace")) {
-            assertTrue(rollback.isCiOnlyStepType(t), t);
-        }
-        for (String t : Arrays.asList("deploy", "check_deploy", "render_template", null)) {
-            assertFalse(rollback.isCiOnlyStepType(t), String.valueOf(t));
-        }
-    }
-
-    @Test
     void canRollbackOnlyWhenAnOlderImageExists() {
         PipelineRollbackService rollback = new PipelineRollbackService();
         PipelineMapper pipelineMapper = mock(PipelineMapper.class);
