@@ -2,6 +2,7 @@ package com.opsflow.web.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.opsflow.api.dto.ComponentDTO;
+import com.opsflow.common.constant.ComponentAuthTypes;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.common.util.RequiredFields;
 import com.opsflow.dao.mapper.ComponentMapper;
@@ -23,6 +24,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import com.opsflow.web.security.RequiresPermission;
@@ -193,7 +195,7 @@ public class ComponentController {
         
         try {
             applyAuthFromRequest(component, request);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | BusinessException e) {
             throw e;
         } catch (Exception e) {
             throw new RuntimeException("认证配置格式错误", e);
@@ -759,17 +761,31 @@ public class ComponentController {
         }
 
         String previousAuthType = component.getAuthType();
+        String authType = request.getAuthType() == null ? null : request.getAuthType().trim();
+        if (!ComponentAuthTypes.isSupported(authType)) {
+            throw new BusinessException("不支持的认证类型: " + request.getAuthType());
+        }
         component.setCredentialId(null);
-        component.setAuthType(request.getAuthType());
+        component.setAuthType(authType);
+        if (ComponentAuthTypes.isNone(authType)) {
+            component.setAuthConfig(null);
+            return;
+        }
+
+        // 只留新类型用得到的字段，换了类型或改成无需认证时旧密钥不能残留
+        Set<String> allowedKeys = ComponentAuthTypes.allowedConfigKeys(authType);
+        boolean sameAuthType = authType.equals(previousAuthType);
+        Map<String, String> oldAuthConfig = sameAuthType ? parseAuthConfig(component.getAuthConfig()) : new HashMap<>();
 
         if (request.getAuthConfig() == null || request.getAuthConfig().isEmpty()) {
+            // 没带认证字段（如只改名称）：同类型沿用旧配置，换了类型则清空，交给必填校验
+            oldAuthConfig.keySet().retainAll(allowedKeys);
+            component.setAuthConfig(oldAuthConfig.isEmpty() ? null : objectMapper.writeValueAsString(oldAuthConfig));
             return;
         }
 
         Map<String, String> newAuthConfig = new HashMap<>(request.getAuthConfig());
         // 密钥类字段留空或为掩码 → 保留原值（同一认证类型下）
-        boolean sameAuthType = request.getAuthType().equals(previousAuthType);
-        Map<String, String> oldAuthConfig = sameAuthType ? parseAuthConfig(component.getAuthConfig()) : new HashMap<>();
         for (String key : SECRET_AUTH_KEYS) {
             String value = newAuthConfig.get(key);
             boolean unchanged = value == null || value.isEmpty() || SECRET_MASK.equals(value);
@@ -782,6 +798,7 @@ public class ComponentController {
                 newAuthConfig.remove(key);
             }
         }
+        newAuthConfig.keySet().retainAll(allowedKeys);
         component.setAuthConfig(objectMapper.writeValueAsString(newAuthConfig));
     }
 

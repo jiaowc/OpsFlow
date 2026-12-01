@@ -9,7 +9,8 @@
 | JDK | **17**。父 POM 的 maven-enforcer-plugin 限定 `[17,22)`，JDK 22 及以上 Lombok 会失效 |
 | Maven | 3.6+ |
 | MySQL | 8.0，字符集 `utf8mb4` |
-| Node.js | 只用来跑 `scripts/dev/check-*.js`，不参与构建 |
+| Node.js | 只用来跑 `scripts/dev` 下的前端检查和前端测试，不参与构建。前端测试要 **Node 20 及以上**（CI 用 24 LTS）；`check-*.js` 对版本没有要求 |
+| Chrome / Chromium | 可选：跑前端测试时需要（headless 运行，不用打开窗口） |
 | Docker | 可选：跑 Compose、镜像和 `scripts/local` 下的辅助环境时需要 |
 
 `mvn -v` 显示的不是 JDK 17 时（如系统默认是 JDK 8，或装的是更新的 JDK），先指定 `JAVA_HOME`：
@@ -76,20 +77,41 @@ java -jar app/target/opsflow.jar     # 在项目根目录执行，从 ./config �
 ## 3. 测试
 
 ```bash
-mvn -B verify                                          # 全部测试，和 CI 一致
+mvn -B verify                                          # 全部 Java 测试，和 CI 的 test 任务一致；前端测试见下文
 mvn -B test -pl core -Dtest=SomeServiceTest    # 只跑一个测试类
 ```
 
 - 测试在 `core/src/test`，按 `common` / `config` / `integration` / `service` / `spi` / `web` 分目录，不依赖外部 MySQL。
 - `spi/CoreDoesNotDependOnCommercialCodeTest` 是守护测试：核心源码里出现商业代码的引用就失败。新增代码不要引用核心以外的模块。
 
-CI（`.github/workflows/ci.yml`）在每次 push 和 PR 上执行：
+CI（`.github/workflows/ci.yml`）在每次 push 和 PR 上执行，image 要等 lint、test、frontend 都通过才跑：
 
 | 任务 | 内容 |
 |---|---|
 | lint | `scripts/dev/check-version.sh`（版本号一致性）、`shellcheck`（`scripts/` 下的 `.sh`，error 级别为门禁）、`hadolint`（`Dockerfile`） |
-| test | `mvn -B -ntp verify`（JDK 17） |
+| test | `mvn -B -ntp verify`（JDK 17）；打 `v*` tag 时先检查 tag、pom 版本与 `VERSION` 一致 |
+| frontend | `node scripts/dev/run-frontend-tests.js`（Node 24，用 GitHub runner 镜像里预装的 Chrome）；失败时上传截图 |
 | image | 构建程序镜像和体验镜像（只验证能构建，不推送）；打 `v*` tag 时构建双架构并发布 |
+
+### 前端测试（`scripts/dev/run-frontend-tests.js`）
+
+在真实浏览器（本机的 Chrome / Chromium，headless）里加载页面脚本，用模拟的键盘、鼠标操作验证交互，例如通用弹窗的 Esc 关闭、焦点归还、未保存内容确认。不需要 npm install，也没有 `package.json`：测试运行和断言用 Node 内置的 `node:test` / `node:assert`，浏览器经 Chrome DevTools 协议（`--remote-debugging-pipe`）控制。
+
+```bash
+node scripts/dev/run-frontend-tests.js                       # 全部前端测试
+node scripts/dev/run-frontend-tests.js core/src/test/js/modal.test.js   # 只跑一个文件
+node scripts/dev/run-frontend-tests.js --headed              # 显示浏览器窗口，调试用
+CHROME_BIN=/path/to/chromium node scripts/dev/run-frontend-tests.js     # 指定浏览器
+```
+
+退出码：`0` 全部通过（标了 `todo` 的已知问题不算失败），`1` 有用例失败，`2` 环境问题（Node 低于 20、找不到浏览器）。判断结果看最后的汇总行（`ℹ fail 0`）和退出码：Node 自带的 spec 输出会把失败的 `todo` 用例也列在末尾的「✖ failing tests」里，这些条目带 `⚠` 和 `# <todo 说明>`，属于已登记的已知问题，不是这次的失败。用例失败时，报错后面附页面里的未捕获异常和 `console.error`，并截图到 `OPSFLOW_FRONTEND_TEST_ARTIFACTS`（默认是系统临时目录下的 `opsflow-frontend-test`）。
+
+写测试：
+
+- 测试放在模块的 `src/test/js/` 下，文件名 `<被测功能>.test.js`；测试页面放在同级的 `fixtures/`，按 `/__test__/<模块目录名>/<文件>` 访问（核心是 `/__test__/core/`）。核心静态资源按线上路径访问（如 `/js/core.js`），扩展页面在 `/ext/<扩展 id>/`。
+- fixture 是普通 HTML，按 `dashboard.html` 的顺序引入被测脚本，不改业务代码。`core.js` 加载后会请求 `/api/auth/user`、失败时跳登录页，所以 fixture 最前面要把 `window.fetch` 换成测试桩，见 `core/src/test/js/fixtures/modal.html`。
+- 用 `scripts/dev/frontend-test/suite.js` 的 `suite(名称, fixture 路径, ({ test }) => { ... })` 登记用例：一个文件共用一个浏览器，每个用例开始前重新打开 fixture。`page` 提供 `eval`（在页面全局作用域执行表达式）、`press` / `type` / `click`（浏览器生成的真实事件，`isTrusted` 为 true）、`waitFor`（轮询等条件成立，不要写固定的 sleep）。
+- 用例名用中文写清行为。已经知道、但这次不修的问题，写成复现用例并标 `{ todo: '原因和修复分支' }`：CI 不因它失败，修复时去掉 `todo`，它就成了回归测试。
 
 ## 4. 版本号检查（`scripts/dev/check-version.sh`）
 
@@ -103,7 +125,7 @@ scripts/dev/check-version.sh
 
 ## 5. 前端检查脚本（`scripts/dev`）
 
-CI 不跑这几个脚本，**改前端后提交前自己跑一遍**。都是只读检查，不改文件，有问题时退出码为 1：
+公开仓库的 CI 不跑这几个脚本（企业版私有仓库的 CI 会跑），**改前端后提交前自己跑一遍**。都是只读检查，不改文件，有问题时退出码为 1：
 
 ```bash
 node scripts/dev/check-i18n.js
@@ -158,4 +180,4 @@ node scripts/dev/check-global-names.js
 - 一个提交只做一件事；说明写清楚改了什么、为什么改。
 - 影响接口、配置或数据库的改动，同时更新 [UPGRADE.md](UPGRADE.md) 和对应的使用文档。
 - 不要提交 `config/application-local.yml`、`.env`、`data/`（含 `secret.key`）、`logs/`，也不要在代码、日志、提交信息里写密码、Token、密钥。
-- 提交前确认：`mvn -B verify` 通过；改了前端的，四个 `check-*.js` 通过。
+- 提交前确认：`mvn -B verify` 通过；改了前端的，第 5 节的 `check-*.js` 和前端测试（`run-frontend-tests.js`）通过。

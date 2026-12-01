@@ -20,7 +20,7 @@ public interface BuildJobLifecycleListener {
     default void onServiceReleased(Long serviceId, Long envId) {
     }
 
-    /** 原 Job 回滚已写库、即将重新执行时调用（与回滚同一事务） */
+    /** 回滚记录已写库、即将执行时调用（与回滚同一事务）；job 是新建的回滚记录 */
     default void onRollbackStarted(BuildJob job) {
     }
 
