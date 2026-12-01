@@ -11,11 +11,11 @@ OpsFlow 是一个开源的 CI/CD 平台：接入 Git 仓库、镜像仓库和 Ku
 ## 功能特性
 
 - **流水线**：原生 Pipeline，内置拉代码、编译、构建镜像、推送镜像、渲染模版、部署、检查部署状态、回滚等步骤；支持流水线模版和自定义步骤
-- **构建与部署**：通过 SSH 接入构建节点和部署节点，构建 Docker 镜像推送到 Harbor，部署到 Kubernetes 集群
+- **构建与部署**：通过 SSH 接入构建节点和部署节点，构建 Docker 镜像推送到镜像仓库（Harbor、Docker Registry v2 兼容仓库），部署到 Kubernetes 集群
 - **任务管理**：工作视图、作业列表、构建历史、阶段实时日志、重新构建
 - **部署与回滚**：生产和非生产环境都可部署，按历史构建的镜像回滚（按权限码控制）
 - **资源管理**：项目、服务、环境、集群、节点
-- **凭据与集成**：钥匙串统一保存账号密码、Token、Kubeconfig、SSH 密钥（加密存库），供 Git、Harbor、K8s 等组件引用
+- **凭据与集成**：钥匙串统一保存账号密码、Token、Kubeconfig、SSH 密钥（加密存库），供 Git、镜像仓库、K8s 等组件引用
 - **自动构建**：Git Webhook 推送触发
 - **账号与权限**：本地账号、LDAP 登录、两步验证（TOTP 动态码 + 恢复码）、角色与权限（RBAC）、项目成员
 - **其他**：站内信、工作台统计、中英文界面
@@ -27,7 +27,7 @@ OpsFlow 采用 Open Core 模式：社区版提供完整可用的 CI/CD 核心，
 | 能力 | 社区版 | 企业版 |
 | --- | :---: | :---: |
 | 项目 / 服务 / 环境 / 集群 / 节点管理 | ✅ | ✅ |
-| 凭据与集成：钥匙串、组件接入（Git / Harbor / K8s） | ✅ | ✅ |
+| 凭据与集成：钥匙串、组件接入（Git / 镜像仓库 / K8s） | ✅ | ✅ |
 | 流水线：构建、部署、日志、模版、自定义步骤 | ✅ | ✅ |
 | 生产与非生产环境的部署和回滚（按权限码控制） | ✅ | ✅ |
 | Git Webhook 自动构建 | ✅ | ✅ |
@@ -53,7 +53,7 @@ OpsFlow 采用 Open Core 模式：社区版提供完整可用的 CI/CD 核心，
 - **前端**：原生 HTML / JavaScript，随应用一起打包，无需单独构建
 - **执行方式**：原生 Pipeline + SSH 远程节点
 - **部署目标**：Docker + Kubernetes
-- **镜像仓库**：Harbor
+- **镜像仓库**：Harbor、Docker Registry v2 兼容仓库（阿里云 ACR、腾讯云 TCR、Docker Hub、Nexus、GHCR、自建 registry:2 等），可指定一个默认仓库
 
 ## 项目结构
 
@@ -76,11 +76,13 @@ OpsFlow/
 只想先看看界面和功能时用这个。一个容器里同时跑 MySQL 和 OpsFlow，首次启动自动建表、写入默认数据并导入一份演示数据（示例项目、dev/test/prod 环境、示例服务、流水线视图）：
 
 ```bash
-docker run -d --name opsflow-allinone -p 8080:8080 -v opsflow-allinone-data:/data ghcr.io/jiaowc/opsflow-allinone:1.1.3
+docker run -d --name opsflow-allinone -p 8080:8080 -v opsflow-allinone-data:/data ghcr.io/jiaowc/opsflow-allinone:latest
 # 首次启动约 1 分钟，打开 http://localhost:8080
 ```
 
-镜像支持 `linux/amd64` 和 `linux/arm64`。拉取不了 ghcr.io 时可以从源码自己构建：`docker build -f Dockerfile.allinone -t ghcr.io/jiaowc/opsflow-allinone:1.1.3 .`
+`latest` 是最新发布版，正式环境请固定到具体版本（见 [Releases](https://github.com/jiaowc/OpsFlow/releases)）。
+
+镜像支持 `linux/amd64` 和 `linux/arm64`。拉取不了 ghcr.io 时可以从源码自己构建：`docker build -f Dockerfile.allinone --build-arg OPSFLOW_VERSION="$(cat VERSION)" -t ghcr.io/jiaowc/opsflow-allinone:"$(cat VERSION)" .`
 
 初始账号 **admin / admin**，这是公开的演示口令，**首次登录后请修改**（系统会强制要求改密）。
 

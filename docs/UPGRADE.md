@@ -2,9 +2,34 @@
 
 升级步骤见 [部署文档「升级」](deployment/DEPLOYMENT.md#升级)：备份数据库和 `./data` → 换新版本 → 启动时自动迁移。本文只列**行为和接口的变化**。
 
-## 未发布
+## 1.1.4（2026-12-01）
 
-暂无。
+**有数据库迁移 V8**（升级时自动执行，只改仍是出厂内容的默认模版和步骤，见下面「数据库迁移 V8」）；回退可以直接换回 1.1.3 镜像，不用改库（Flyway 不回滚 V8，留着不影响旧版本运行）。
+
+> **升级前必看：** 如果在已有 Harbor 组件之后又添加通用 Registry 组件且没设默认仓库，新组件会成为默认，`${harbor}` 的值随之改变；构建、推送步骤的日志和报错里「Harbor」改为「镜像仓库」，按这些文字匹配告警的规则要改。细节见下面「支持多种镜像仓库」。
+
+- **支持多种镜像仓库**（社区版和企业版共用，没有数据库迁移）：
+  - 组件类型新增「Docker Registry（通用 v2）」（`registry_v2`，适用于阿里云 ACR、腾讯云 TCR、Docker Hub、Nexus、GHCR、自建 registry:2 等）。原来的 Harbor 组件、`${harbor}` 变量、`/api/harbor/*` 接口、`harborProject` 参数、K8s 模版里的 `harbor-registry-secret` 都不变，老数据和老流水线不用改。用法见 [使用文档「镜像仓库组件」](USAGE.md#镜像仓库组件)。
+  - **默认仓库**：组件列表可以把一个镜像仓库组件「设为默认」，存在系统配置 `image_registry` / `defaultComponentId` 里。不设时规则和以前一样：用最新添加的启用的镜像仓库组件（以前只找 Harbor）。注意：升级后如果在已有 Harbor 之后又添加了 registry_v2 组件且没设默认，新组件会成为默认，`${harbor}` 的值随之改变；只想保留 Harbor 时，把 Harbor 设为默认即可。
+  - Docker 构建命令新增变量 `${registry}`，与 `${harbor}` 同值；构建步骤的输出新增 `registry`，原来的 `harbor`、`harborRegistry` 照旧输出。Harbor 组件的 `${harbor}` 仍只取主机；registry_v2 组件会带上地址里的路径前缀（如 `docker.io/myorg`）。
+  - 新增接口 `/api/registry/*`：`registry`、`capabilities`（默认仓库的类型、能否浏览命名空间）、`types`、`PUT default`（设默认仓库，需要 `credential:manage`）、`namespaces`、`namespaces/{ns}/repositories`、`.../{repo}/tags`、`service/{name}/versions?namespace=`。`/api/harbor/*` 保留，路径和返回结构不变，内部也改为用默认仓库。
+  - 企业版上线任务改用 `/api/registry/*`，表单里「Harbor 项目」改名「镜像命名空间」；默认仓库是 registry_v2 时（不能列出仓库），这一项改为手动填写。
+  - 文案变化：构建、推送步骤的日志和报错，以及上线前的镜像校验，「Harbor」改为「镜像仓库」，例如「镜像仓库地址未配置，请在「凭据与组件」中添加镜像仓库组件（Harbor 或 Docker Registry）」「镜像仓库中找不到以下镜像（或镜像仓库暂时无法访问）」。按这些文字匹配告警的规则要改。
+  - Harbor 凭据改为每次使用时读取，以前会一直缓存到重启；现在改了钥匙串里的密码后立即生效。
+  - 镜像仓库的 HTTP 调用超时可在 `config/application-local.yml` 里配置：`opsflow.registry.connect-timeout-ms`（默认 5000）、`opsflow.registry.read-timeout-ms`（默认 30000）；每个镜像最多列出的标签数 `opsflow.registry.max-tags`（默认 1000）。
+  - 回退：换回旧版本镜像即可，不用改库。旧版本只认 Harbor 组件，registry_v2 组件会被忽略：没有 Harbor 组件时构建报「Harbor 地址未配置，请在组件管理中配置 Harbor 组件」，有的话会改推到最新的 Harbor；系统配置里的 `image_registry` 记录留着不影响旧版本。
+- **版本号改由根目录 `VERSION` 文件声明**（只影响从源码构建的人）：父 POM 和各模块的版本改为 Maven 的 CI friendly 写法 `${revision}`，实际值是父 POM 的 `<revision>` 属性，必须与 `VERSION` 一致。`mvn install` 装到本地仓库的 pom 由 flatten-maven-plugin（固定 1.7.3）把 `${revision}` 换成实际版本；构建时各模块目录下生成的 `.flattened-pom.xml` 已加入 `.gitignore`。构建产物名、镜像和运行时版本号（`/api/health`）都不变。没有网络的构建环境要先缓存 `org.codehaus.mojo:flatten-maven-plugin:1.7.3`。回退：把各 pom 的 `${revision}` 改回具体版本号、删掉 flatten 插件即可。
+- **自己构建镜像时的版本标签**：`Dockerfile`、`Dockerfile.allinone` 的 `ARG OPSFLOW_VERSION` 默认值由具体版本改为 `dev`。不传 `--build-arg OPSFLOW_VERSION="$(cat VERSION)"` 时镜像的 `org.opencontainers.image.version` 标签是 `dev`，运行和 `/api/health` 的版本不受影响；CI 发布的镜像从 `VERSION` 传入，标签不变。`scripts/deploy` 单容器方式的默认镜像改为 `opsflow:<VERSION 里的版本>`（读不到为 `opsflow:dev`），设置了 `OPSFLOW_DOCKER_IMAGE` 的不受影响。回退：把 `ARG` 默认值改回具体版本。
+- **新增 `scripts/dev/check-version.sh`**：检查 pom、Dockerfile、compose 默认镜像标签与 `VERSION` 一致，CI 的 lint 会跑；不一致时 CI 失败。只影响开发流程，不影响部署。
+- **数据库迁移 V8：默认「通用后端 Dockerfile 模版」和「后端镜像制作」步骤**（升级时自动执行，只改仍是出厂内容的记录）：
+  - 问题：以前「后端镜像制作」把整个代码目录当 docker build 上下文，代码仓库自带的 `.dockerignore` 排除了 `target/` 时（OpsFlow 自身就是），会报 `COPY failed: file not found in build context`；默认运行镜像 `eclipse-temurin:8-jre` 也跑不了 JDK 11 及以上编译的 jar。
+  - 构建命令改为：先把 `target/app.jar` 拷到 `target/docker-context/`，再以这个目录为上下文执行 `docker build`。不受仓库自带的 Dockerfile、`.dockerignore` 影响，发给 Docker 的上下文只有一个 jar。
+  - Dockerfile 模版改为 `COPY app.jar app.jar`；运行时 JRE 改为 `ARG JAVA_VERSION=17` + `FROM eclipse-temurin:${JAVA_VERSION}-jre`，JDK 8～17 编译的 jar 都能运行，需要其他版本改 `JAVA_VERSION` 的默认值。
+  - 改过模版 1 内容、或改过步骤 3 构建命令的不会被覆盖；想用新写法的，照默认模版手动改。自己复制出来的模版和步骤也不受影响。新旧两种写法要配套：新模版的 `COPY app.jar` 只能配新构建命令，旧模版的 `COPY target/app.jar` 只能配旧构建命令。
+  - 回退：在「模版管理」「步骤管理」里把内容改回旧写法（`FROM eclipse-temurin:8-jre`、`COPY target/app.jar app.jar`、构建命令 `docker build -f ${dockerfilePath} -t ${harbor}/${namespace}/${serviceName}:${tag} ${workspace}`）；回退镜像版本不需要改库，Flyway 不会回滚 V8，留着不影响旧版本运行。
+- **添加 / 修改组件时，访问地址的占位示例随类型变化**：Harbor、通用 Registry v2 显示仓库地址示例，其余类型不变。只改界面提示。
+- **本地构建节点镜像加装 JDK 17**（`scripts/local/build-nodes`，只影响用这套脚本搭本地构建节点的）：JDK 17 装在 `/opt/java/jdk17`，不进默认 PATH，默认仍是 JDK 8；需要 JDK 17 的项目在构建命令里 `export JAVA_HOME=/opt/java/jdk17`。重新构建节点镜像后生效。
+- **文档里的版本号改为占位符**：README、部署文档和 Dockerfile 注释不再写具体版本。快速体验命令用 `latest`，正式环境请固定到具体版本（见 Releases）；需要固定版本的地方写 `<版本>`；从源码构建的命令用 `"$(cat VERSION)"` 取当前源码的版本。只改文档，行为不变。
 
 ## 1.1.3（2026-11-27）
 

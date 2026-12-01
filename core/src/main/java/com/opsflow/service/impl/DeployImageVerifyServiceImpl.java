@@ -7,7 +7,7 @@ import com.opsflow.dao.mapper.BuildJobMapper;
 import com.opsflow.dao.mapper.EnvMapper;
 import com.opsflow.dao.model.BuildJob;
 import com.opsflow.dao.model.Env;
-import com.opsflow.integration.harbor.HarborClient;
+import com.opsflow.integration.registry.ImageRegistryService;
 import com.opsflow.service.DeployImageVerifyService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -31,7 +31,7 @@ public class DeployImageVerifyServiceImpl implements DeployImageVerifyService {
     private EnvMapper envMapper;
 
     @Autowired(required = false)
-    private HarborClient harborClient;
+    private ImageRegistryService imageRegistryService;
 
     @Override
     public Map<String, String> verifiedEnvByImage(Collection<String> imageFullNames) {
@@ -92,17 +92,17 @@ public class DeployImageVerifyServiceImpl implements DeployImageVerifyService {
 
     @Override
     public void assertImagesExist(List<String> imageFullNames) {
-        if (harborClient == null || imageFullNames == null) {
+        if (imageRegistryService == null || imageFullNames == null) {
             return;
         }
         List<String> missing = new ArrayList<>();
         for (String image : imageFullNames) {
-            if (StringUtils.hasText(image) && !harborClient.verifyImagePushed(image)) {
+            if (StringUtils.hasText(image) && !imageRegistryService.verifyImagePushed(image)) {
                 missing.add(image);
             }
         }
         if (!missing.isEmpty()) {
-            throw new BusinessException("Harbor 中找不到以下镜像（或 Harbor 暂时无法访问）: " + String.join(", ", missing));
+            throw new BusinessException("镜像仓库中找不到以下镜像（或镜像仓库暂时无法访问）: " + String.join(", ", missing));
         }
     }
 

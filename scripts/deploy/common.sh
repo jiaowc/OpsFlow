@@ -13,7 +13,10 @@ PORT="${OPSFLOW_PORT:-8080}"
 APP_NAME="OpsFlow"
 
 # Docker 相关
-DOCKER_IMAGE="${OPSFLOW_DOCKER_IMAGE:-opsflow:1.1.3}"
+# 默认镜像标签取仓库根目录 VERSION（读不到为 dev）；OPSFLOW_DOCKER_IMAGE 优先
+DEFAULT_IMAGE_VERSION="$(tr -d '[:space:]' < "${PROJECT_DIR}/VERSION" 2>/dev/null || true)"
+DEFAULT_IMAGE_VERSION="${DEFAULT_IMAGE_VERSION:-dev}"
+DOCKER_IMAGE="${OPSFLOW_DOCKER_IMAGE:-opsflow:${DEFAULT_IMAGE_VERSION}}"
 DOCKER_CONTAINER="${OPSFLOW_DOCKER_CONTAINER:-opsflow}"
 DOCKER_NETWORK="${OPSFLOW_DOCKER_NETWORK:-}"
 
@@ -171,7 +174,7 @@ parse_deploy_args() {
                 echo "  --local,  -l   使用本地 java -jar 运行（默认）"
                 echo "环境变量:"
                 echo "  OPSFLOW_DEPLOY_MODE=docker|local"
-                echo "  OPSFLOW_DOCKER_IMAGE=opsflow:1.1.3"
+                echo "  OPSFLOW_DOCKER_IMAGE=opsflow:${DEFAULT_IMAGE_VERSION}（默认版本取仓库根目录 VERSION）"
                 echo "  OPSFLOW_DOCKER_CONTAINER=opsflow"
                 echo "  OPSFLOW_PORT=8080"
                 exit 0
@@ -228,7 +231,7 @@ build_docker_image() {
     check_command docker
     cd "${PROJECT_DIR}"
 
-    if docker build -t "${DOCKER_IMAGE}" .; then
+    if docker build --build-arg OPSFLOW_VERSION="${DEFAULT_IMAGE_VERSION}" -t "${DOCKER_IMAGE}" .; then
         print_success "镜像构建成功: ${DOCKER_IMAGE}"
     else
         print_error "镜像构建失败"

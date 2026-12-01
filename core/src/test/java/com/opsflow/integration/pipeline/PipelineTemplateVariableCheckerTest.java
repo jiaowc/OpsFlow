@@ -1,6 +1,7 @@
 package com.opsflow.integration.pipeline;
 
 import com.opsflow.api.dto.TemplateVariableCheckDTO;
+import com.opsflow.integration.pipeline.step.impl.DockerBuildStepExecutor;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -187,9 +188,10 @@ class PipelineTemplateVariableCheckerTest {
     @Test
     void buildCommandOnlyVariablesAreExplainedInDockerfile() {
         TemplateVariableCheckDTO result = PipelineTemplateVariableChecker.check("dockerfile",
-                "LABEL tag=${tag}\nLABEL registry=${harbor}\nFROM ${baseImage}");
+                "LABEL tag=${tag}\nLABEL registry=${harbor}\nLABEL r2=${registry}\nFROM ${baseImage}");
 
-        assertEquals(3, result.getIssues().size());
+        assertEquals(4, result.getIssues().size());
+        assertTrue(issue(result, "${registry}").getMessage().contains("Docker 构建命令"));
         assertEquals("imageTag", issue(result, "${tag}").getSuggestion());
         assertTrue(issue(result, "${harbor}").getMessage().contains("Docker 构建命令"));
         assertTrue(issue(result, "${baseImage}").getMessage().contains("基础镜像"));
@@ -270,6 +272,43 @@ class PipelineTemplateVariableCheckerTest {
             assertFalse(result.getUsed().isEmpty(), "默认模版「" + name + "」应至少用到一个平台变量");
         }
         assertEquals(6, count, "基线里应有前后端各一套 Dockerfile / Deployment / Service 共 6 份默认模版");
+    }
+
+    /**
+     * V8 更新通用后端 Dockerfile 模版（id 1）和「后端镜像制作」步骤（id 3）：
+     * 新内容要能通过检查；WHERE 里的旧值必须与 V2 出厂内容一字不差，否则已安装的实例不会被更新。
+     */
+    @Test
+    void genericBackendDockerfileUpdatedInV8() throws Exception {
+        String v8 = readResource("/db/migration/V8__generic_backend_docker_context.sql");
+        String v2 = readResource("/db/migration/V2__default_data.sql");
+        String lit = "'([^'\\\\]*+(?:\\\\.[^'\\\\]*+)*+)'";
+
+        Matcher template = Pattern.compile("(?s)UPDATE `pipeline_template`\\s+SET `content` = " + lit
+                + ".*?AND `content` = " + lit + ";").matcher(v8);
+        assertTrue(template.find(), "V8 中未找到模版 1 的 UPDATE");
+        String newContent = unescapeMysqlString(template.group(1));
+        Matcher baseline = Pattern.compile("(?m)^INSERT INTO `pipeline_template` \\([^)]*\\) VALUES \\(1,"
+                + lit + "," + lit + "," + lit + "," + lit).matcher(v2);
+        assertTrue(baseline.find(), "V2 中未找到模版 1");
+        assertEquals(unescapeMysqlString(baseline.group(4)), unescapeMysqlString(template.group(2)),
+                "V8 只更新仍是出厂内容的模版 1，WHERE 里的旧内容必须与 V2 一致");
+
+        TemplateVariableCheckDTO result = PipelineTemplateVariableChecker.check("dockerfile", newContent);
+        assertTrue(result.getIssues().isEmpty(), "V8 的通用后端 Dockerfile 存在变量问题: " + result.getIssues());
+        assertTrue(newContent.contains("ARG JAVA_VERSION=17\nFROM eclipse-temurin:${JAVA_VERSION}-jre\n"));
+        assertTrue(newContent.contains("\nCOPY app.jar app.jar\n"));
+        assertFalse(newContent.contains("target/app.jar app.jar"), "构建上下文里只有 app.jar，不能再从 target/ 拷");
+
+        Matcher step = Pattern.compile("(?s)'\\$\\.dockerBuildCommand', " + lit + ",\\s+'\\$\\.dockerfileContent', " + lit
+                + "\\).*?'\\$\\.dockerBuildCommand'\\)\\) = " + lit + ";").matcher(v8);
+        assertTrue(step.find(), "V8 中未找到步骤 3 的 UPDATE");
+        assertEquals(newContent, unescapeMysqlString(step.group(2)), "步骤 3 缓存的 Dockerfile 应与模版 1 新内容一致");
+        assertEquals(DockerBuildStepExecutor.DEFAULT_DOCKER_BUILD_COMMAND, unescapeMysqlString(step.group(3)),
+                "只更新构建命令仍是出厂默认值的步骤 3");
+        String command = unescapeMysqlString(step.group(1));
+        assertTrue(command.contains("cp ${workspace}/target/app.jar \"$ctx/app.jar\""), command);
+        assertTrue(command.endsWith("-t ${harbor}/${namespace}/${serviceName}:${tag} \"$ctx\""), command);
     }
 
     @Test

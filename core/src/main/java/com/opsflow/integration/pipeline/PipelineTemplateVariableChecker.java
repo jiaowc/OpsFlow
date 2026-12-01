@@ -273,7 +273,7 @@ public final class PipelineTemplateVariableChecker {
             if (!TYPE_DOCKERFILE.equals(type)) {
                 return null;
             }
-            if ("tag".equals(name) || "harbor".equals(name) || "workspace".equals(name) || "dockerfilePath".equals(name)) {
+            if ("tag".equals(name) || "harbor".equals(name) || "registry".equals(name) || "workspace".equals(name) || "dockerfilePath".equals(name)) {
                 return "只在步骤的「Docker 构建命令」里可用，Dockerfile 内容里不会被替换";
             }
             return null;

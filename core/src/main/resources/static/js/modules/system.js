@@ -156,13 +156,104 @@ window.showTemplateTab = showTemplateTab;
 // 组件管理功能
 // ============================================
 
+// 组件类型：列表显示、添加 / 编辑下拉共用；registry=true 的是镜像仓库类组件
+const COMPONENT_TYPES = [
+    { value: 'gitlab', label: 'GitLab' },
+    { value: 'github', label: 'GitHub' },
+    { value: 'harbor', label: 'Harbor', registry: true },
+    { value: 'registry_v2', get label() { return t('system.component.typeRegistryV2'); }, registry: true },
+    { value: 'nexus', label: 'Nexus' },
+    { value: 'sonarqube', label: 'SonarQube' },
+    { value: 'k8s', label: 'K8s' },
+    { value: 'other', get label() { return t('system.component.typeOther'); } }
+];
+
+function componentTypeLabel(type) {
+    const item = COMPONENT_TYPES.find(o => o.value === type);
+    return item ? item.label : (type || '-');
+}
+
+function isRegistryComponentType(type) {
+    return COMPONENT_TYPES.some(o => o.value === type && o.registry);
+}
+
+function componentTypeOptionsHtml(selected) {
+    return COMPONENT_TYPES.map(o =>
+        `<option value="${escapeHtml(o.value)}"${o.value === selected ? ' selected' : ''}>${escapeHtml(o.label)}</option>`
+    ).join('');
+}
+
+// 访问地址下方的提示：随组件类型变化
+function componentUrlHint(type) {
+    const key = {
+        harbor: 'system.component.urlHintHarbor',
+        registry_v2: 'system.component.urlHintRegistryV2'
+    }[type];
+    return key ? t(key) : '';
+}
+
+// 访问地址输入框的占位示例：镜像仓库类型给仓库地址的例子，其余沿用通用示例
+function componentUrlPlaceholder(type) {
+    const key = {
+        harbor: 'system.component.urlPlaceholderHarbor',
+        registry_v2: 'system.component.urlPlaceholderRegistryV2'
+    }[type];
+    return t(key || 'system.component.urlPlaceholder');
+}
+
+function bindComponentUrlHint(form) {
+    if (!form) return;
+    const typeSelect = form.querySelector('select[name="type"]');
+    const hint = form.querySelector('.component-url-hint');
+    if (!typeSelect || !hint) return;
+    const urlInput = form.querySelector('input[name="url"]');
+    const update = () => {
+        hint.textContent = componentUrlHint(typeSelect.value);
+        if (urlInput) urlInput.placeholder = componentUrlPlaceholder(typeSelect.value);
+    };
+    typeSelect.addEventListener('change', update);
+    update();
+}
+
+// 默认镜像仓库：仅镜像仓库类组件有「默认」标记和「设为默认」按钮
+let registryCapabilities = null;
+
+async function loadRegistryCapabilities() {
+    try {
+        const response = await fetch('/api/registry/capabilities');
+        registryCapabilities = response.ok ? await response.json() : null;
+    } catch (error) {
+        registryCapabilities = null;
+    }
+}
+
+async function setDefaultRegistry(id) {
+    try {
+        const response = await fetch('/api/registry/default', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ componentId: id })
+        });
+        if (response.ok) {
+            notify(t('system.component.defaultSet'));
+            window.loadComponents();
+        } else {
+            const errorMessage = await (typeof window.handleApiError === 'function' ? window.handleApiError(response) : response.text());
+            notify((t('common.updatedFailed') + ': ') + errorMessage);
+        }
+    } catch (error) {
+        notify((t('common.updatedFailed') + ': ') + error.message);
+    }
+}
+window.setDefaultRegistry = setDefaultRegistry;
+
 // 加载组件列表
 async function loadComponents() {
     const componentList = document.getElementById('componentList');
     if (!componentList) return;
     
     try {
-        const response = await fetch('/api/component/list');
+        const [response] = await Promise.all([fetch('/api/component/list'), loadRegistryCapabilities()]);
         if (response.ok) {
             const components = await response.json();
             if (components && components.length > 0) {
@@ -236,15 +327,16 @@ function renderComponentList(components) {
     }
     
     componentList.innerHTML = components.map(component => {
-        const componentTypeText = {
-            'gitlab': 'GitLab',
-            'github': 'GitHub',
-            'harbor': 'Harbor',
-            'nexus': 'Nexus',
-            'sonarqube': 'SonarQube',
-            'k8s': 'K8s',
-            'other': t('system.component.typeOther')
-        }[component.type] || component.type;
+        const componentTypeText = componentTypeLabel(component.type);
+        const isRegistry = isRegistryComponentType(component.type);
+        const isDefaultRegistry = isRegistry && registryCapabilities
+            && String(registryCapabilities.componentId) === String(component.id);
+        const defaultBadge = isDefaultRegistry
+            ? ` <span class="status-tag is-on">${t('system.component.defaultBadge')}</span>`
+            : '';
+        const setDefaultButton = isRegistry && !isDefaultRegistry && component.status !== 0
+            ? `<button class="btn-secondary" onclick="window.setDefaultRegistry(${component.id})" style="margin-right: 5px;">${t('system.component.setDefault')}</button>`
+            : '';
         const authTypeText = {
             'api_key': t('system.component.authApiKey'),
             'username_password': t('system.component.authPassword'),
@@ -259,7 +351,7 @@ function renderComponentList(components) {
         
         return `
             <tr>
-                <td>${escapeHtml(component.name)}</td>
+                <td>${escapeHtml(component.name)}${defaultBadge}</td>
                 <td>${escapeHtml(componentTypeText)}</td>
                 <td title="${escapeHtml(component.url || '')}">${escapeHtml(component.url || '-')}</td>
                 <td>${escapeHtml(authDisplay)}</td>
@@ -268,6 +360,7 @@ function renderComponentList(components) {
                 </td>
                 <td>
                     <button class="btn-secondary" onclick="window.testComponent(${component.id})" style="margin-right: 5px;">${t('system.component.check')}</button>
+                    ${setDefaultButton}
                     <button class="btn-edit" onclick="window.editComponent(${component.id})">${t('common.modify')}</button>
                     <button class="btn-danger" onclick="window.deleteComponent(${component.id})">${t('common.delete')}</button>
                 </td>
@@ -295,18 +388,13 @@ function showAddComponentModal() {
                 <label>${t('system.component.type')}${REQUIRED_MARK}</label>
                 <select name="type" required>
                     <option value="">${t('system.component.selectType')}</option>
-                    <option value="gitlab">GitLab</option>
-                    <option value="github">GitHub</option>
-                    <option value="harbor">Harbor</option>
-                    <option value="nexus">Nexus</option>
-                    <option value="sonarqube">SonarQube</option>
-                    <option value="k8s">K8s</option>
-                    <option value="other">${t('system.component.typeOther')}</option>
+                    ${componentTypeOptionsHtml('')}
                 </select>
             </div>
             <div class="form-item">
                 <label>${t('system.component.url')}${REQUIRED_MARK}</label>
                 <input type="text" name="url" placeholder="${t('system.component.urlPlaceholder')}" required>
+                <small class="component-url-hint" style="color:#6b7280;display:block;margin-top:4px;"></small>
             </div>
             ${typeof window.buildComponentCredentialField === 'function' ? window.buildComponentCredentialField() : ''}
             <div class="form-item">
@@ -352,6 +440,7 @@ function showAddComponentModal() {
     });
 
     setTimeout(() => {
+        bindComponentUrlHint(document.getElementById('createComponentForm'));
         if (typeof window.initComponentCredentialSelect === 'function') {
             const typeSelect = document.querySelector('#createComponentForm select[name="type"]');
             window.initComponentCredentialSelect(typeSelect ? typeSelect.value : '', '');
@@ -448,18 +537,13 @@ function showEditComponentModal(component) {
             <div class="form-item">
                 <label>${t('system.component.type')}${REQUIRED_MARK}</label>
                 <select name="type" id="editComponentTypeSelect" required>
-                    <option value="gitlab" ${component.type === 'gitlab' ? 'selected' : ''}>GitLab</option>
-                    <option value="github" ${component.type === 'github' ? 'selected' : ''}>GitHub</option>
-                    <option value="harbor" ${component.type === 'harbor' ? 'selected' : ''}>Harbor</option>
-                    <option value="nexus" ${component.type === 'nexus' ? 'selected' : ''}>Nexus</option>
-                    <option value="sonarqube" ${component.type === 'sonarqube' ? 'selected' : ''}>SonarQube</option>
-                    <option value="k8s" ${component.type === 'k8s' ? 'selected' : ''}>K8s</option>
-                    <option value="other" ${component.type === 'other' ? 'selected' : ''}>${t('system.component.typeOther')}</option>
+                    ${componentTypeOptionsHtml(component.type)}
                 </select>
             </div>
             <div class="form-item">
                 <label>${t('system.component.url')}${REQUIRED_MARK}</label>
                 <input type="text" name="url" value="${escapeHtml(component.url || '')}" required>
+                <small class="component-url-hint" style="color:#6b7280;display:block;margin-top:4px;"></small>
             </div>
             ${typeof window.buildComponentCredentialField === 'function' ? window.buildComponentCredentialField(component) : ''}
             <div class="form-item">
@@ -509,6 +593,7 @@ function showEditComponentModal(component) {
     });
 
     setTimeout(() => {
+        bindComponentUrlHint(document.getElementById('editComponentForm'));
         if (typeof window.initComponentCredentialSelect === 'function') {
             const typeSelect = document.getElementById('editComponentTypeSelect');
             window.initComponentCredentialSelect(component.type, component.credentialId || '');

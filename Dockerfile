@@ -1,6 +1,6 @@
 # OpsFlow 社区版镜像：多阶段构建，源码进镜像内编译，无需本机先 mvn package
 #   docker compose up -d --build
-#   或：docker build -t opsflow:1.1.3 .
+#   或：docker build --build-arg OPSFLOW_VERSION="$(cat VERSION)" -t opsflow:"$(cat VERSION)" .
 #   多架构：docker buildx build --platform linux/amd64,linux/arm64 -t <镜像名>:<版本> .
 
 # ---------- build ----------
@@ -21,7 +21,8 @@ RUN mvn -B -q -DskipTests package \
 
 # ---------- runtime ----------
 FROM eclipse-temurin:17-jre-jammy
-ARG OPSFLOW_VERSION=1.1.3
+# 镜像版本标签；构建时传 --build-arg OPSFLOW_VERSION="$(cat VERSION)"，不传为 dev（只影响标签，程序版本来自 pom）
+ARG OPSFLOW_VERSION=dev
 LABEL maintainer="OpsFlow" \
       app="opsflow" \
       description="DevOps 构建发布平台" \

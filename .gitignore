@@ -5,6 +5,9 @@ target/
 *.ear
 *.class
 
+# flatten-maven-plugin 生成的 pom（${revision} 替换为实际版本），不入库
+.flattened-pom.xml
+
 # Maven 本地仓库（CI 里放在项目目录下，见 .gitlab-ci.yml）
 .m2/
 
