@@ -13,7 +13,7 @@ import com.opsflow.common.util.JobNumberGenerator;
 import com.opsflow.dao.mapper.*;
 import com.opsflow.dao.model.*;
 import com.opsflow.dao.model.Pipeline;
-import com.opsflow.integration.harbor.HarborClient;
+import com.opsflow.integration.registry.ImageRegistryService;
 import com.opsflow.integration.git.GitRefService;
 import com.opsflow.spi.ProdDeployPolicy;
 import com.opsflow.service.PipelineRunService;
@@ -71,7 +71,7 @@ public class BuildServiceImpl implements BuildService {
     private com.opsflow.service.ProjectAccessService projectAccessService;
     
     @Autowired
-    private HarborClient harborClient;
+    private ImageRegistryService imageRegistryService;
 
     @Autowired
     private GitRefService gitRefService;
@@ -223,18 +223,18 @@ public class BuildServiceImpl implements BuildService {
         }
         projectAccessService.assertCanViewService(buildJob.getServiceId());
         
-        // 如果构建已完成且有镜像信息，验证镜像是否已推送到Harbor
+        // 如果构建已完成且有镜像信息，验证镜像是否已推送到镜像仓库
         String buildStatus = buildJob.getStatus();
         if (buildJob.getImageFullName() != null && 
             (BuildStatus.SUCCESS.equals(buildStatus) || 
              BuildStatus.DEPLOYING.equals(buildStatus))) {
             try {
-                boolean imageExists = harborClient.verifyImagePushed(buildJob.getImageFullName());
+                boolean imageExists = imageRegistryService.verifyImagePushed(buildJob.getImageFullName());
                 if (!imageExists) {
-                    log.warn("镜像尚未推送到Harbor: {}", buildJob.getImageFullName());
+                    log.warn("镜像尚未推送到镜像仓库: {}", buildJob.getImageFullName());
                 }
             } catch (Exception e) {
-                log.warn("验证Harbor镜像失败: {}", e.getMessage());
+                log.warn("验证仓库镜像失败: {}", e.getMessage());
             }
         }
         

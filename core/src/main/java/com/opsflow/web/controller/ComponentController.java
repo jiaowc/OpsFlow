@@ -6,6 +6,7 @@ import com.opsflow.common.exception.BusinessException;
 import com.opsflow.common.util.RequiredFields;
 import com.opsflow.dao.mapper.ComponentMapper;
 import com.opsflow.dao.model.Component;
+import com.opsflow.integration.registry.ImageRegistryService;
 import com.opsflow.service.ComponentAuthQueryService;
 import com.opsflow.service.CredentialService;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -42,6 +43,9 @@ public class ComponentController {
 
     @Autowired
     private ComponentAuthQueryService componentAuthQueryService;
+
+    @Autowired
+    private ImageRegistryService imageRegistryService;
     
     private ObjectMapper objectMapper = new ObjectMapper();
 
@@ -276,6 +280,11 @@ public class ComponentController {
                 return result;
             }
 
+            // 镜像仓库类组件（Harbor、通用 Registry v2）由各自实现检测，通用 v2 允许不配凭据（匿名访问）
+            if (imageRegistryService.isRegistryType(component.getType())) {
+                return imageRegistryService.testConnection(component);
+            }
+
             if (!componentAuthQueryService.hasAuth(component)) {
                 result.put("success", false);
                 result.put("message", "组件认证配置不能为空，请关联钥匙串或填写认证信息");
@@ -288,9 +297,6 @@ public class ComponentController {
             String componentType = component.getType() != null ? component.getType().toLowerCase() : "";
 
             switch (componentType) {
-                case "harbor":
-                    result = testHarborConnection(component.getUrl(), authType, authConfig);
-                    break;
                 case "nexus":
                     result = testNexusConnection(component.getUrl(), authType, authConfig);
                     break;
@@ -322,69 +328,6 @@ public class ComponentController {
         connection.setReadTimeout(READ_TIMEOUT_MS);
     }
     
-    /**
-     * 测试Harbor连接
-     */
-    private Map<String, Object> testHarborConnection(String url, String authType, Map<String, String> authConfig) {
-        Map<String, Object> result = new HashMap<>();
-
-        try {
-            String username;
-            String password;
-
-            if ("username_password".equals(authType)) {
-                username = authConfig.get("username");
-                password = authConfig.get("password");
-            } else if ("token".equals(authType)) {
-                username = authConfig.getOrDefault("username", "admin");
-                password = authConfig.get("token");
-            } else if ("api_key".equals(authType)) {
-                username = authConfig.getOrDefault("username", "admin");
-                password = authConfig.get("apiKey");
-            } else {
-                result.put("success", false);
-                result.put("message", "不支持的认证类型: " + authType);
-                return result;
-            }
-
-            if (username == null || password == null || username.isEmpty() || password.isEmpty()) {
-                result.put("success", false);
-                result.put("message", "用户名或密码/Token不能为空");
-                return result;
-            }
-
-            String baseUrl = url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
-            String apiUrl = baseUrl + "/api/v2.0/projects?page_size=1";
-
-            HttpURLConnection connection = (HttpURLConnection) new URI(apiUrl).toURL().openConnection();
-            applyConnectionTimeouts(connection);
-            connection.setRequestMethod("GET");
-            connection.setRequestProperty("Accept", "application/json");
-
-            String credentials = username + ":" + password;
-            String encoded = Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
-            connection.setRequestProperty("Authorization", "Basic " + encoded);
-
-            int statusCode = connection.getResponseCode();
-            if (statusCode >= 200 && statusCode < 300) {
-                result.put("success", true);
-                result.put("message", "连接成功，Harbor 服务正常（HTTP " + statusCode + "）");
-            } else if (statusCode == 401) {
-                result.put("success", false);
-                result.put("message", "认证失败，请检查用户名和密码/Token（HTTP 401）");
-            } else {
-                result.put("success", false);
-                result.put("message", "连接失败，HTTP 状态码: " + statusCode);
-            }
-            connection.disconnect();
-        } catch (Exception e) {
-            result.put("success", false);
-            result.put("message", "连接失败: " + e.getMessage());
-        }
-
-        return result;
-    }
-
     /**
      * 测试 Nexus 连接（兼容 Nexus 3 / Nexus 2）
      */

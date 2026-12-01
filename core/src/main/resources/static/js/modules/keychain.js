@@ -17,6 +17,7 @@ const COMPONENT_CREDENTIAL_TYPES = {
     gitlab: ['username_password', 'token', 'api_key', 'oauth'],
     github: ['username_password', 'token', 'api_key', 'oauth'],
     harbor: ['username_password', 'token', 'api_key'],
+    registry_v2: ['username_password', 'token', 'api_key'],
     nexus: ['username_password', 'token', 'api_key'],
     sonarqube: ['username_password', 'token', 'api_key'],
     k8s: ['kubeconfig'],

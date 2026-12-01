@@ -56,7 +56,7 @@ cd scripts/local/build-nodes && ./start.sh && ./configure-opsflow.sh
 | **集群** | K8s 集群，通过钥匙串中的 Kubeconfig 访问 |
 | **节点** | 通过 SSH 接入的机器：**构建节点**（拉代码、编译、打镜像）和 **部署节点**（执行 kubectl） |
 | **钥匙串** | 统一保存凭据（账户密码 / Token / Kubeconfig / SSH 密钥等），被组件、集群引用 |
-| **组件** | 外部系统连接：GitLab、GitHub、Harbor、Nexus、SonarQube、K8s 等 |
+| **组件** | 外部系统连接：GitLab、GitHub、镜像仓库（Harbor / Docker Registry）、Nexus、SonarQube、K8s 等 |
 | **步骤** | 流水线的最小执行单元（拉代码、构建、镜像制作、部署……） |
 | **流水线模版** | 若干步骤的有序组合，类型为 CI / CD / CI/CD |
 | **Job** | 「服务 + 环境 + 流水线模版 + 分支/Tag」的组合，日常点「构建」就是运行 Job |
@@ -82,8 +82,8 @@ Job = 服务 + 环境 + 流水线模版 + 分支/Tag ──运行于──> 构�
 
 | 步骤 | 菜单 | 要做什么 |
 |------|------|----------|
-| ① | 系统设置 → 凭据与集成 → **钥匙串** | 录入 Git 账号/Token、Harbor 账号、Kubeconfig、SSH 密钥 |
-| ② | 系统设置 → 凭据与集成 → **组件** | 添加 GitLab/GitHub、Harbor 等组件，关联①的钥匙，在列表点「检测」 |
+| ① | 系统设置 → 凭据与集成 → **钥匙串** | 录入 Git 账号/Token、镜像仓库账号、Kubeconfig、SSH 密钥 |
+| ② | 系统设置 → 凭据与集成 → **组件** | 添加 GitLab/GitHub、镜像仓库等组件，关联①的钥匙，在列表点「检测」 |
 | ③ | **节点管理** | 添加构建节点、部署节点，点「环境检测」 |
 | ④ | **集群管理** | 添加 K8s 集群，关联①中的 Kubeconfig 钥匙，点「检测」做连通检测 |
 | ⑤ | **环境配置** | 添加环境，关联集群、填写 Namespace、选择环境类型 |
@@ -99,7 +99,7 @@ Job = 服务 + 环境 + 流水线模版 + 分支/Tag ──运行于──> 构�
 
 | 凭证类型 | 典型用途 | 需填写（必填） |
 |----------|----------|--------|
-| 账户密码 | Git、Harbor | 用户名、密码 |
+| 账户密码 | Git、Harbor、Docker Registry | 用户名、密码 |
 | Token | GitLab / GitHub 访问令牌 | Token |
 | API 密钥 | 各类 API | API 密钥 |
 | OAuth | OAuth 应用 | Client ID / Secret |
@@ -116,7 +116,22 @@ Job = 服务 + 环境 + 流水线模版 + 分支/Tag ──运行于──> 构�
 - **关联钥匙串**（推荐）：下拉里只显示与该组件类型兼容的钥匙（如 K8s 组件只能选 Kubeconfig 类型）；
 - **手动填写认证信息**：选认证类型后填对应的项（API 密钥 / 用户名和密码 / Token / Client ID 和 Secret），都必填。
 
-保存后在列表点「检测」确认可用。服务的 Git 仓库、镜像推送的 Harbor 都依赖这里。
+保存后在列表点「检测」确认可用。服务的 Git 仓库、镜像推送的仓库都依赖这里。
+
+#### 镜像仓库组件
+
+组件类型里有两种镜像仓库，流水线推送镜像、部署前检查镜像、回滚时列历史版本都用它：
+
+| 类型 | 适用 | 访问地址 | 认证 |
+|------|------|----------|------|
+| Harbor | Harbor | `https://harbor.example.com`，镜像地址只取主机部分 | 账户密码 / Token / API 密钥 |
+| Docker Registry（通用 v2） | 阿里云 ACR、腾讯云 TCR、Docker Hub、Nexus、GHCR、自建 `registry:2` 等兼容 Registry v2 的仓库 | 可带路径前缀，如 `https://docker.io/myorg`、`https://registry.cn-hangzhou.aliyuncs.com/team`，前缀会拼进镜像地址 | 账户密码 / Token / API 密钥，或不填（匿名） |
+
+- **默认仓库**：有多个镜像仓库组件时，在列表点「设为默认」指定流水线用哪一个，名称后显示「默认仓库」。没指定、或指定的组件被禁用 / 删除时，用最新添加的启用的镜像仓库组件（与以前只有 Harbor 时的规则相同）。推送和检查镜像时先按镜像地址里的主机找对应的组件，找不到才用默认仓库；同一主机配了多个组件（如 Docker Hub 两个组织用不同账号）时，docker login 用默认仓库的账号，检查镜像按「主机/路径前缀」最长匹配。
+- **镜像地址变量**：docker build 命令里的 `${registry}` 和 `${harbor}` 一样，都是默认仓库的地址（Harbor 只有主机，通用 v2 带路径前缀）。老模版里的 `${harbor}` 不用改。
+- **Docker Registry（通用 v2）**：认证按仓库返回的质询自动选 Basic 或 Bearer 令牌。这类仓库一般不开放「列出全部仓库」的接口，所以上线任务里的镜像命名空间改为手动填写（下拉里可选已有环境的命名空间），版本列表照常显示。`http://` 地址要在构建节点和 K8s 节点的 Docker / containerd 里配置 insecure-registries。
+- **K8s 拉镜像的凭据**：内置 Deployment 模版里的 `imagePullSecrets: harbor-registry-secret` 只是一个 Secret 名字，指向哪种仓库都可以，需要自己在集群里创建（docker-registry 类型的 Secret）。
+- **超时和标签数量**（可选，写在 `config/application-local.yml`）：`opsflow.registry.connect-timeout-ms`（默认 5000）、`opsflow.registry.read-timeout-ms`（默认 30000）、`opsflow.registry.max-tags`（每个镜像最多列出的标签数，默认 1000）。
 
 ### 3.3 节点管理
 
@@ -262,7 +277,7 @@ OpsFlow 服务重启后，会自动回收因重启而中断的流水线，不会
 
 例如 `${service} 已发布到 ${env}，镜像 ${image}`。不认识的变量（如 `${foo}`）原样保留；取不到值的变量替换为空。替换只做一遍，变量值里的 `${...}` 不会再被展开。
 
-docker build 命令可用变量：`${harbor}` `${namespace}` `${serviceName}` `${tag}` `${dockerfilePath}` `${workspace}`，默认：
+docker build 命令可用变量：`${harbor}`（同 `${registry}`，默认镜像仓库地址）`${namespace}` `${serviceName}` `${tag}` `${dockerfilePath}` `${workspace}`，默认：
 
 ```bash
 docker build -f ${dockerfilePath} -t ${harbor}/${namespace}/${serviceName}:${tag} ${workspace}
@@ -461,7 +476,7 @@ rm -f "$JAR"
 | 加载分支失败 | 服务绑定的 Git 组件「检测」是否通过；钥匙是否有该仓库读权限；仓库路径是否正确 |
 | 拉代码或构建阶段失败 | 节点「环境检测」是否全绿；查看阶段日志中的具体命令输出 |
 | 镜像制作失败 | 构建节点是否安装 Docker 且当前用户可用；Dockerfile 模版内容是否正确 |
-| 推送镜像失败 | Harbor 组件凭据是否有效；Harbor 中对应项目是否存在 |
+| 推送镜像失败 | 镜像仓库组件「检测」是否通过；Harbor 的项目是否已存在；`http://` 仓库是否配置了 insecure-registries |
 | 部署失败 / 检查部署超时 | 集群「检测」是否通过；Namespace 是否存在；在「运行实例」中查看 Pod 状态与日志 |
 | 模版保存提示变量无法识别 | 对照 6.3 节变量表，注意大小写（`${serviceName}` 而非 `${ServiceName}`） |
 | 菜单看不到某功能 | 角色缺少对应权限码 |

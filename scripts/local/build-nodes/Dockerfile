@@ -1,6 +1,8 @@
-# 本地调试用构建节点：SSH + JDK8 + Maven + Node 22 + Git + Docker CLI（挂宿主机 docker.sock）
+# 本地调试用构建节点：SSH + JDK8（默认）+ JDK17 + Maven + Node 22 + Git + Docker CLI（挂宿主机 docker.sock）
 # Node 取自官方镜像（jammy 的 apt 源只有 Node 12，跑不了 Vite 6）
 FROM node:22-bookworm-slim AS node
+# JDK 17 取自 Temurin 官方镜像，装到 /opt/java/jdk17；默认仍是 JDK 8，构建命令里 export JAVA_HOME=/opt/java/jdk17 切换
+FROM eclipse-temurin:17-jdk-jammy AS jdk17
 
 FROM eclipse-temurin:8-jdk-jammy
 
@@ -39,6 +41,10 @@ RUN apt-get update \
     && ln -sfn /opt/java/openjdk/bin/java /usr/bin/java \
     && if [ -e /usr/bin/javac ] && [ ! -L /usr/bin/javac ]; then mv /usr/bin/javac /usr/bin/javac.distro; fi \
     && ln -sfn /opt/java/openjdk/bin/javac /usr/bin/javac
+
+# JDK 17：不进默认 PATH，避免影响原有 JDK 8 项目
+COPY --from=jdk17 /opt/java/openjdk /opt/java/jdk17
+RUN /opt/java/jdk17/bin/java -version
 
 # Node.js + npm：装到 /usr/local（已在默认 PATH，SSH 非登录 shell 可直接用）
 COPY --from=node /usr/local/bin/node /usr/local/bin/node

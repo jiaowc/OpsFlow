@@ -13,7 +13,7 @@ OpsFlow/
 │       │   ├── api/         # DTO
 │       │   ├── common/      # 工具、常量、异常、加密（common/crypto）
 │       │   ├── dao/         # 实体（model）和 MyBatis-Plus Mapper
-│       │   ├── integration/ # 外部系统：pipeline、ssh、k8s、harbor、git、ldap、credential
+│       │   ├── integration/ # 外部系统：pipeline、ssh、k8s、registry（镜像仓库：Harbor / Registry v2）、harbor（旧接口兼容）、git、ldap、credential
 │       │   ├── service/     # 业务逻辑
 │       │   ├── spi/         # 扩展点和社区版默认实现
 │       │   └── web/         # Controller、拦截器、安全配置

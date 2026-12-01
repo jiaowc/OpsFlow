@@ -1,8 +1,7 @@
 package com.opsflow.web.controller;
 
 import com.opsflow.common.exception.BusinessException;
-import com.opsflow.integration.harbor.HarborClient;
-import com.opsflow.integration.harbor.HarborCredentialService;
+import com.opsflow.integration.registry.ImageRegistryService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -10,11 +9,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import com.opsflow.web.security.RequiresPermission;
 
 /**
- * Harbor 镜像仓库 REST 接口。
+ * Harbor 镜像仓库 REST 接口（旧路径，保留兼容；新代码用 /api/registry/*，见 {@link RegistryController}）。
+ * 实际作用于默认镜像仓库，可以是 Harbor 或通用 Registry v2。
  * <p>
  * 提供 Registry 地址、项目/仓库/标签浏览及服务版本查询；
  * 扩展（如企业版上线任务）依赖此处返回的 Registry 主机名把模块规范化为完整镜像地址。
@@ -24,11 +23,8 @@ import com.opsflow.web.security.RequiresPermission;
 @RequestMapping("/api/harbor")
 public class HarborController {
 
-    @Autowired(required = false)
-    private HarborClient harborClient;
-
     @Autowired
-    private HarborCredentialService harborCredentialService;
+    private ImageRegistryService imageRegistryService;
 
     /**
      * 获取 Harbor Registry 主机名，用于前端拼接完整镜像地址。
@@ -39,9 +35,9 @@ public class HarborController {
     @RequiresPermission({"deploy:view", "deploy:create", "pipeline:view"})
     @GetMapping("/registry")
     public Map<String, String> getRegistry() {
-        String registry = harborCredentialService.getRegistryHost(null);
+        String registry = imageRegistryService.getRegistryHost(null);
         if (registry == null || registry.trim().isEmpty()) {
-            throw new BusinessException("无法解析 Harbor Registry，请在「凭据与组件」中配置 Harbor");
+            throw new BusinessException("无法解析镜像仓库地址，请在「凭据与组件」中配置镜像仓库");
         }
         Map<String, String> result = new HashMap<>();
         result.put("registry", registry.trim());
@@ -56,9 +52,8 @@ public class HarborController {
     @RequiresPermission({"deploy:view", "deploy:create"})
     @GetMapping("/projects")
     public List<String> getProjects() {
-        requireHarborClient();
         try {
-            return harborClient.listProjects();
+            return imageRegistryService.listNamespaces();
         } catch (Exception e) {
             throw new BusinessException("获取Harbor项目失败: " + e.getMessage());
         }
@@ -73,9 +68,8 @@ public class HarborController {
     @RequiresPermission({"deploy:view", "deploy:create"})
     @GetMapping("/projects/{project}/repositories")
     public List<String> getRepositories(@PathVariable String project) {
-        requireHarborClient();
         try {
-            return harborClient.listRepositories(project);
+            return imageRegistryService.listRepositories(project);
         } catch (Exception e) {
             throw new BusinessException("获取Harbor仓库失败: " + e.getMessage());
         }
@@ -92,9 +86,8 @@ public class HarborController {
     @GetMapping("/projects/{project}/repositories/{repository}/tags")
     public List<String> getRepositoryTags(@PathVariable String project,
                                           @PathVariable String repository) {
-        requireHarborClient();
         try {
-            return harborClient.listImageTags(project, repository);
+            return imageRegistryService.listTags(project, repository);
         } catch (Exception e) {
             throw new BusinessException("获取Harbor标签失败: " + e.getMessage());
         }
@@ -109,14 +102,13 @@ public class HarborController {
     @RequiresPermission({"deploy:view", "deploy:create", "pipeline:view"})
     @GetMapping("/images")
     public List<String> getImages(@RequestParam(required = false) String project) {
-        requireHarborClient();
         try {
             if (project != null && !project.isEmpty()) {
-                return harborClient.listImages(project);
+                return imageRegistryService.listImages(project);
             }
             List<String> allImages = new ArrayList<>();
-            for (String proj : harborClient.listProjects()) {
-                allImages.addAll(harborClient.listImages(proj));
+            for (String proj : imageRegistryService.listNamespaces()) {
+                allImages.addAll(imageRegistryService.listImages(proj));
             }
             return allImages;
         } catch (Exception e) {
@@ -135,9 +127,8 @@ public class HarborController {
     @GetMapping("/images/{imageName}/tags")
     public List<String> getImageTags(@PathVariable String imageName,
                                      @RequestParam(required = false) String project) {
-        requireHarborClient();
         try {
-            return harborClient.listImageTags(project, imageName);
+            return imageRegistryService.listTags(project, imageName);
         } catch (Exception e) {
             throw new BusinessException("获取Harbor标签失败: " + e.getMessage());
         }
@@ -155,54 +146,10 @@ public class HarborController {
     @GetMapping("/service/{serviceName}/versions")
     public List<String> getServiceVersions(@PathVariable String serviceName,
                                            @RequestParam(required = false) String project) {
-        requireHarborClient();
         try {
-            if (project != null && !project.trim().isEmpty()) {
-                return resolveVersionsInProject(project.trim(), serviceName);
-            }
-            List<String> allVersions = new ArrayList<>();
-            for (String proj : harborClient.listProjects()) {
-                allVersions.addAll(resolveVersionsInProject(proj, serviceName));
-            }
-            return allVersions.stream().distinct().collect(Collectors.toList());
-        } catch (BusinessException e) {
-            throw e;
+            return imageRegistryService.listServiceVersions(serviceName, project);
         } catch (Exception e) {
             throw new BusinessException("获取服务版本失败: " + e.getMessage());
-        }
-    }
-
-    /**
-     * 在指定项目内按服务名匹配仓库并返回其标签列表。
-     *
-     * @param project Harbor 项目名
-     * @param serviceName 服务 code 或仓库名
-     * @return 标签列表；未匹配仓库时以 serviceName 作为仓库名尝试
-     */
-    private List<String> resolveVersionsInProject(String project, String serviceName) {
-        List<String> repositories = harborClient.listRepositories(project);
-        String matchedRepo = null;
-        for (String repo : repositories) {
-            if (serviceName.equals(repo) || repo.endsWith("/" + serviceName)) {
-                matchedRepo = repo;
-                break;
-            }
-        }
-        if (matchedRepo == null) {
-            // 兼容：仓库名直接等于服务名
-            matchedRepo = serviceName;
-        }
-        return harborClient.listImageTags(project, matchedRepo);
-    }
-
-    /**
-     * 校验 Harbor 客户端已初始化（组件与凭据已配置）。
-     *
-     * @throws BusinessException 客户端未注入时
-     */
-    private void requireHarborClient() {
-        if (harborClient == null) {
-            throw new BusinessException("Harbor 客户端未初始化，请在「组件管理」中配置 Harbor 并关联钥匙串");
         }
     }
 }

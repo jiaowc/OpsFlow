@@ -7,7 +7,7 @@
 | `local-build-1` | `127.0.0.1:2222` | root / `Build12345` |
 | `local-build-2` | `127.0.0.1:2223` | root / `Build12345` |
 
-容器内含：**JDK8、Maven、Node 22（npm）、Git、Docker CLI**；挂载宿主机 `/var/run/docker.sock`，`docker build/push` 实际打在本机 Docker（可推本地 Harbor `localhost/...`）。
+容器内含：**JDK 8（默认）、JDK 17、Maven、Node 22（npm）、Git、Docker CLI**；挂载宿主机 `/var/run/docker.sock`，`docker build/push` 实际打在本机 Docker（可推本地 Harbor `localhost/...`）。
 
 工作目录：`~/opsflow`（容器内 `/root/opsflow`，已卷持久化到 `.data/`）。
 
@@ -25,6 +25,21 @@ chmod +x *.sh
 ```bash
 ./stop.sh
 ```
+
+## JDK 版本
+
+| JDK | 路径 | 说明 |
+|-----|------|------|
+| 8 | `/opt/java/openjdk` | 默认；`java`、`mvn` 直接用它 |
+| 17 | `/opt/java/jdk17` | 不在默认 PATH，按需切换 |
+
+需要 JDK 17 的项目（如 OpsFlow 自身），在流水线构建命令前面加上：
+
+```bash
+export JAVA_HOME=/opt/java/jdk17 PATH=/opt/java/jdk17/bin:$PATH && mvn -B clean package -DskipTests
+```
+
+已有容器要重新构建镜像才会有 JDK 17：再跑一次 `./start.sh`（会重建镜像并重建两个容器，`.data/` 工作目录保留）。
 
 ## 接到流水线
 

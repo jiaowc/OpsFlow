@@ -1,6 +1,6 @@
 package com.opsflow.integration.pipeline.step.impl;
 
-import com.opsflow.integration.harbor.HarborCredentialService;
+import com.opsflow.integration.registry.ImageRegistryService;
 import com.opsflow.integration.pipeline.NodeCommandHelper;
 import com.opsflow.integration.pipeline.PipelineExecutionContext;
 import com.opsflow.integration.pipeline.step.StepExecutionResult;
@@ -34,12 +34,12 @@ import static org.mockito.Mockito.when;
 class PushImageStepExecutorTest {
 
     private static final String IMAGE = "harbor.local/dev/ruoyi-vue:v1";
-    /** 与 HarborCredentialService.buildDockerLoginPrefix 的返回形态一致 */
+    /** 与 ImageRegistryService.buildDockerLoginPrefix 的返回形态一致 */
     private static final String LOGIN_PREFIX =
             "echo 'S3cret-Value' | docker login -u 'robot' --password-stdin 'harbor.local' && ";
 
     private NodeCommandHelper nodeCommandHelper;
-    private HarborCredentialService harborCredentialService;
+    private ImageRegistryService imageRegistryService;
     private PushImageStepExecutor executor;
     private PipelineExecutionContext context;
     private List<String> commands;
@@ -48,10 +48,10 @@ class PushImageStepExecutorTest {
     @BeforeEach
     void setUp() {
         nodeCommandHelper = mock(NodeCommandHelper.class);
-        harborCredentialService = mock(HarborCredentialService.class);
+        imageRegistryService = mock(ImageRegistryService.class);
         executor = new PushImageStepExecutor();
         ReflectionTestUtils.setField(executor, "nodeCommandHelper", nodeCommandHelper);
-        ReflectionTestUtils.setField(executor, "harborCredentialService", harborCredentialService);
+        ReflectionTestUtils.setField(executor, "imageRegistryService", imageRegistryService);
         context = StepTestSupport.context();
         commands = new ArrayList<>();
         results = new HashMap<>();
@@ -65,7 +65,7 @@ class PushImageStepExecutorTest {
         when(nodeCommandHelper.runOnBuildNode(any(), anyString(), eq(WORKSPACE))).thenAnswer(nodeAnswer);
         // 需要先处理再记录的输出（login 脱敏、镜像信息）走 captureOnBuildNode，不直接写阶段日志
         when(nodeCommandHelper.captureOnBuildNode(any(), anyString(), eq(WORKSPACE))).thenAnswer(nodeAnswer);
-        when(harborCredentialService.buildDockerLoginPrefix("harbor.local", null)).thenReturn(LOGIN_PREFIX);
+        when(imageRegistryService.buildDockerLoginPrefix("harbor.local", null)).thenReturn(LOGIN_PREFIX);
     }
 
     @Test
@@ -129,24 +129,24 @@ class PushImageStepExecutorTest {
 
     @Test
     void withoutCredentialsPushesDirectlyAndWarns() {
-        when(harborCredentialService.buildDockerLoginPrefix("harbor.local", null)).thenReturn("");
+        when(imageRegistryService.buildDockerLoginPrefix("harbor.local", null)).thenReturn("");
         StepExecutionResult result = executor.execute("push_image", params("imageFullName", IMAGE), context);
 
         assertTrue(result.getSuccess());
         assertEquals(1, commands.size());
         assertEquals("docker push '" + IMAGE + "'", commands.get(0));
-        assertTrue(result.getLog().contains("警告: 未配置 Harbor 登录凭据"));
+        assertTrue(result.getLog().contains("警告: 未配置镜像仓库登录凭据"));
         assertFalse(result.getOutputData().containsKey("imageTag"), "没有标签时不输出空标签");
     }
 
     @Test
     void imageWithoutRegistryUsesConfiguredHarbor() {
-        when(harborCredentialService.getRegistryHost(isNull())).thenReturn("harbor.corp");
-        when(harborCredentialService.buildDockerLoginPrefix("harbor.corp", null)).thenReturn("");
+        when(imageRegistryService.getRegistryHost(isNull())).thenReturn("harbor.corp");
+        when(imageRegistryService.buildDockerLoginPrefix("harbor.corp", null)).thenReturn("");
         StepExecutionResult result = executor.execute("push_image", params("imageFullName", "nginx:1.27"), context);
 
         assertTrue(result.getSuccess());
-        assertTrue(result.getLog().contains("Harbor 地址: harbor.corp"));
+        assertTrue(result.getLog().contains("镜像仓库: harbor.corp"));
     }
 
     @Test
@@ -191,7 +191,7 @@ class PushImageStepExecutorTest {
 
     @Test
     void imageNameCannotInjectIntoPushCommand() {
-        when(harborCredentialService.buildDockerLoginPrefix(anyString(), isNull())).thenReturn("");
+        when(imageRegistryService.buildDockerLoginPrefix(anyString(), isNull())).thenReturn("");
         executor.execute("push_image", params("imageFullName", "harbor.local/dev/app:v1'; rm -rf ~; '"), context);
         assertEquals("docker push 'harbor.local/dev/app:v1'\\''; rm -rf ~; '\\'''", commands.get(0));
     }

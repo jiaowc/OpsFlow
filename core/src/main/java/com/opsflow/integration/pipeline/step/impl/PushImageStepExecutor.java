@@ -1,6 +1,7 @@
 package com.opsflow.integration.pipeline.step.impl;
 
-import com.opsflow.integration.harbor.HarborCredentialService;
+import com.opsflow.integration.registry.ImageRegistryService;
+import com.opsflow.integration.registry.RegistryAddress;
 import com.opsflow.integration.pipeline.NodeCommandHelper;
 import com.opsflow.integration.pipeline.StageLogHelper;
 import com.opsflow.integration.pipeline.PipelineExecutionContext;
@@ -14,7 +15,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 上传镜像到 Harbor：docker login + docker push
+ * 上传镜像到镜像仓库（Harbor、Docker Registry）：docker login + docker push
  * 镜像地址来自上一步「镜像制作」输出的 imageFullName
  */
 @Slf4j
@@ -27,7 +28,7 @@ public class PushImageStepExecutor implements StepExecutor {
     private NodeCommandHelper nodeCommandHelper;
 
     @Autowired
-    private HarborCredentialService harborCredentialService;
+    private ImageRegistryService imageRegistryService;
 
     @Override
     public StepExecutionResult execute(String stepType, Map<String, String> stepParams, PipelineExecutionContext context) {
@@ -51,16 +52,16 @@ public class PushImageStepExecutor implements StepExecutor {
                 return result;
             }
 
-            String registry = HarborCredentialService.extractRegistryFromImage(imageFullName);
+            String registry = RegistryAddress.extractRegistryFromImage(imageFullName);
             if (registry == null || registry.isEmpty()) {
-                registry = harborCredentialService.getRegistryHost(null);
+                registry = imageRegistryService.getRegistryHost(null);
             }
 
             // ---- 1) 展示待上传镜像信息 ----
             String section1 = "\n======== [1/3] 待上传镜像 ========\n"
                     + "镜像全名: " + imageFullName + "\n"
                     + "镜像标签: " + (imageTag != null ? imageTag : "-") + "\n"
-                    + "Harbor 地址: " + (registry != null ? registry : "-") + "\n";
+                    + "镜像仓库: " + (registry != null ? registry : "-") + "\n";
             StageLogHelper.append(logBuilder, context, section1
                     + "harbor: " + nullToDash(stepParams.get("harbor")) + "\n"
                     + "namespace: " + nullToDash(stepParams.get("namespace")) + "\n"
@@ -69,11 +70,11 @@ public class PushImageStepExecutor implements StepExecutor {
 
             // ---- 2) docker login ----
             StageLogHelper.append(logBuilder, context, "\n======== [2/3] docker login ========\n");
-            String loginPrefix = harborCredentialService.buildDockerLoginPrefix(registry, null);
+            String loginPrefix = imageRegistryService.buildDockerLoginPrefix(registry, null);
             if (loginPrefix == null || loginPrefix.trim().isEmpty()) {
                 StageLogHelper.append(logBuilder, context,
-                        "警告: 未配置 Harbor 登录凭据，将直接尝试 docker push（可能因未登录失败）\n");
-                log.warn("Harbor 登录凭据为空，registry={}", registry);
+                        "警告: 未配置镜像仓库登录凭据，将直接尝试 docker push（可能因未登录失败）\n");
+                log.warn("镜像仓库登录凭据为空，registry={}", registry);
             } else {
                 StageLogHelper.append(logBuilder, context,
                         "$ docker login " + (registry != null ? registry : "") + " (凭据已注入，密码不落日志)\n");
@@ -117,7 +118,7 @@ public class PushImageStepExecutor implements StepExecutor {
 
             StageLogHelper.append(logBuilder, context, "\n-------- docker push 完成 --------\n"
                     + "已推送镜像: " + imageFullName + "\n"
-                    + "Harbor: " + (registry != null ? registry : "-") + "\n");
+                    + "镜像仓库: " + (registry != null ? registry : "-") + "\n");
 
             result.getOutputData().put("imageFullName", imageFullName);
             result.getOutputData().put("image", imageFullName);

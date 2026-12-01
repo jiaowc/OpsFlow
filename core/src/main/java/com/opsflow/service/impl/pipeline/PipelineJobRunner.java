@@ -8,7 +8,7 @@ import com.opsflow.common.constant.BuildStatus;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.dao.mapper.*;
 import com.opsflow.dao.model.*;
-import com.opsflow.integration.harbor.HarborCredentialService;
+import com.opsflow.integration.registry.ImageRegistryService;
 import com.opsflow.integration.pipeline.PipelineExecutionContext;
 import com.opsflow.integration.pipeline.PipelineExecutionResult;
 import com.opsflow.integration.pipeline.PipelineExecutor;
@@ -64,7 +64,7 @@ public class PipelineJobRunner {
     private PipelineStepResolveService pipelineStepResolveService;
 
     @Autowired
-    private HarborCredentialService harborCredentialService;
+    private ImageRegistryService imageRegistryService;
 
     @Autowired
     private StageLogStore stageLogStore;
@@ -347,7 +347,7 @@ public class PipelineJobRunner {
         envInfo.setClusterId(clusterId);
         String namespace = support.firstNonEmpty(extraParams.get("k8sNamespace"), env.getK8sNamespace());
         envInfo.setK8sNamespace(namespace);
-        String harborRegistry = harborCredentialService.getRegistryHost(null);
+        String harborRegistry = imageRegistryService.getRegistryHost(null);
         if (harborRegistry != null && !harborRegistry.isEmpty()) {
             envInfo.setHarborRegistry(harborRegistry);
         }

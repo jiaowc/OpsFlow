@@ -1,6 +1,6 @@
 package com.opsflow.integration.pipeline.step.impl;
 
-import com.opsflow.integration.harbor.HarborCredentialService;
+import com.opsflow.integration.registry.ImageRegistryService;
 import com.opsflow.integration.pipeline.NodeCommandHelper;
 import com.opsflow.integration.pipeline.PipelineExecutionContext;
 import com.opsflow.integration.pipeline.step.StepExecutionResult;
@@ -38,7 +38,7 @@ class DockerBuildStepExecutorTest {
     private static final String IMAGE = "harbor.local/dev/ruoyi-vue:v1";
 
     private NodeCommandHelper nodeCommandHelper;
-    private HarborCredentialService harborCredentialService;
+    private ImageRegistryService imageRegistryService;
     private DockerBuildStepExecutor executor;
     private PipelineExecutionContext context;
     /** 构建节点上依次执行的命令 */
@@ -49,10 +49,10 @@ class DockerBuildStepExecutorTest {
     @BeforeEach
     void setUp() {
         nodeCommandHelper = mock(NodeCommandHelper.class);
-        harborCredentialService = mock(HarborCredentialService.class);
+        imageRegistryService = mock(ImageRegistryService.class);
         executor = new DockerBuildStepExecutor();
         ReflectionTestUtils.setField(executor, "nodeCommandHelper", nodeCommandHelper);
-        ReflectionTestUtils.setField(executor, "harborCredentialService", harborCredentialService);
+        ReflectionTestUtils.setField(executor, "imageRegistryService", imageRegistryService);
         context = StepTestSupport.context();
         commands = new ArrayList<>();
         results = new java.util.HashMap<>();
@@ -66,7 +66,7 @@ class DockerBuildStepExecutorTest {
         when(nodeCommandHelper.runOnBuildNode(any(), anyString(), eq(WORKSPACE))).thenAnswer(nodeAnswer);
         // 需要先处理再记录的输出（login 脱敏、镜像信息）走 captureOnBuildNode，不直接写阶段日志
         when(nodeCommandHelper.captureOnBuildNode(any(), anyString(), eq(WORKSPACE))).thenAnswer(nodeAnswer);
-        when(harborCredentialService.buildDockerLoginPrefix("harbor.local", null)).thenReturn("LOGIN && ");
+        when(imageRegistryService.buildDockerLoginPrefix("harbor.local", null)).thenReturn("LOGIN && ");
     }
 
     // ---------- 命令与镜像名 ----------
@@ -88,10 +88,18 @@ class DockerBuildStepExecutorTest {
         assertEquals("v1", output.get("tag"));
         assertEquals("harbor.local", output.get("harbor"));
         assertEquals("harbor.local", output.get("harborRegistry"));
+        assertEquals("harbor.local", output.get("registry"));
         assertEquals("dev", output.get("namespace"));
         assertEquals("ruoyi-vue", output.get("serviceName"));
         assertEquals("Dockerfile", output.get("dockerfilePath"));
         assertTrue(result.getLog().contains("未配置模版内容，使用工作目录已有文件: Dockerfile"));
+    }
+
+    @Test
+    void registryVariableIsAnAliasOfHarbor() {
+        executor.execute("docker_build", params("tag", "v1",
+                "dockerBuildCommand", "docker build -t ${registry}/${namespace}/${serviceName}:${tag} ${workspace}"), context);
+        assertEquals("docker build -t '" + IMAGE + "' " + WORKSPACE_SHELL, commands.get(0));
     }
 
     @Test
@@ -124,16 +132,16 @@ class DockerBuildStepExecutorTest {
     @Test
     void harborFallsBackToComponentAndFailsWhenNotConfigured() {
         context.setEnvironment(null);
-        when(harborCredentialService.getRegistryHost(isNull())).thenReturn(" harbor.corp:8443 ");
+        when(imageRegistryService.getRegistryHost(isNull())).thenReturn(" harbor.corp:8443 ");
         assertEquals("harbor.corp:8443/default/ruoyi-vue:v1",
                 executor.execute("docker_build", params("tag", "v1"), context).getOutputData().get("image"));
 
         commands.clear();
-        when(harborCredentialService.getRegistryHost(isNull())).thenReturn(null);
+        when(imageRegistryService.getRegistryHost(isNull())).thenReturn(null);
         StepExecutionResult result = executor.execute("docker_build", params("tag", "v1"), context);
         assertFalse(result.getSuccess());
-        assertEquals("Harbor 地址未配置，请在组件管理中配置 Harbor 组件", result.getErrorMessage());
-        assertTrue(commands.isEmpty(), "没有 Harbor 地址时不应在节点上执行任何命令");
+        assertEquals("镜像仓库地址未配置，请在「凭据与组件」中添加镜像仓库组件（Harbor 或 Docker Registry）", result.getErrorMessage());
+        assertTrue(commands.isEmpty(), "没有镜像仓库地址时不应在节点上执行任何命令");
     }
 
     @Test
@@ -154,6 +162,25 @@ class DockerBuildStepExecutorTest {
         executor.execute("docker_build", params("tag", "v1",
                 "dockerBuildCommand", "docker build -t \"${imageFullName}\" -f ${dockerfilePath} ."), context);
         assertEquals("docker build -t \"" + IMAGE + "\" -f " + DOCKERFILE_SHELL + " .", commands.get(0));
+    }
+
+    /** 默认「后端镜像制作」（V8）：只把 target/app.jar 放进临时上下文，绕开仓库自带的 .dockerignore */
+    @Test
+    void jarOnlyContextCommandFromDefaultBackendStep() {
+        String command = "set -e; ctx=${workspace}/target/docker-context; rm -rf \"$ctx\"; mkdir -p \"$ctx\"; "
+                + "cp ${workspace}/target/app.jar \"$ctx/app.jar\"; "
+                + "docker build -f ${dockerfilePath} -t ${harbor}/${namespace}/${serviceName}:${tag} \"$ctx\"";
+        String dockerfile = "ARG JAVA_VERSION=17\nFROM eclipse-temurin:${JAVA_VERSION}-jre\nCOPY app.jar app.jar\nEXPOSE ${servicePort}\n";
+
+        StepExecutionResult result = executor.execute("docker_build",
+                params("tag", "v1", "dockerBuildCommand", command, "dockerfileContent", dockerfile), context);
+
+        assertTrue(result.getSuccess());
+        // ${JAVA_VERSION} 不是平台变量，原样交给 docker 的 ARG
+        assertTrue(commands.get(0).contains("ARG JAVA_VERSION=17\nFROM eclipse-temurin:${JAVA_VERSION}-jre\n"), commands.get(0));
+        assertEquals("set -e; ctx=" + WORKSPACE_SHELL + "/target/docker-context; rm -rf \"$ctx\"; mkdir -p \"$ctx\"; "
+                + "cp " + WORKSPACE_SHELL + "/target/app.jar \"$ctx/app.jar\"; "
+                + "docker build -f " + DOCKERFILE_SHELL + " -t '" + IMAGE + "' \"$ctx\"", commands.get(1));
     }
 
     // ---------- 标签 ----------
@@ -292,7 +319,7 @@ class DockerBuildStepExecutorTest {
         assertTrue(executor.supports("Docker_Build"));
         assertFalse(executor.supports("push_image"));
         assertFalse(executor.supports(null));
-        verifyNoMoreInteractions(harborCredentialService);
+        verifyNoMoreInteractions(imageRegistryService);
     }
 
     // ---------- 日志实时落盘 ----------

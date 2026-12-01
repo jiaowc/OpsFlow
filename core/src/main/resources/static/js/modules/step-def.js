@@ -38,7 +38,7 @@ function stepContentFields() {
         { key: 'dockerBuildCommand', label: t('stepdef.field.dockerBuildCommand'), type: 'text', required: true,
           placeholder: 'docker build -f ${dockerfilePath} -t ${harbor}/${namespace}/${serviceName}:${tag} ${workspace}',
           defaultValue: 'docker build -f ${dockerfilePath} -t ${harbor}/${namespace}/${serviceName}:${tag} ${workspace}',
-          hint: (t('stepdef.field.variables') + '${harbor} ${namespace} ${serviceName} ${tag} ${dockerfilePath} ${workspace}') }
+          hint: (t('stepdef.field.variables') + '${registry} ${namespace} ${serviceName} ${tag} ${dockerfilePath} ${workspace}' + t('stepdef.field.registryAliasNote')) }
     ],
     push_image: [
         { type: 'hint', text: (t('stepdef.field.pushHintBefore') + '${imageFullName}' + t('stepdef.field.pushHintAfter')) },

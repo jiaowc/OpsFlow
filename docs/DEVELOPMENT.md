@@ -87,11 +87,21 @@ CI（`.github/workflows/ci.yml`）在每次 push 和 PR 上执行：
 
 | 任务 | 内容 |
 |---|---|
-| lint | `shellcheck`（`scripts/` 下的 `.sh`，error 级别为门禁）、`hadolint`（`Dockerfile`） |
+| lint | `scripts/dev/check-version.sh`（版本号一致性）、`shellcheck`（`scripts/` 下的 `.sh`，error 级别为门禁）、`hadolint`（`Dockerfile`） |
 | test | `mvn -B -ntp verify`（JDK 17） |
 | image | 构建程序镜像和体验镜像（只验证能构建，不推送）；打 `v*` tag 时构建双架构并发布 |
 
-## 4. 前端检查脚本（`scripts/dev`）
+## 4. 版本号检查（`scripts/dev/check-version.sh`）
+
+版本号只在根目录 `VERSION` 里人工维护。`check-version.sh` 检查各处与它一致，CI 的 lint 会跑，本地也可以直接跑（只读）：
+
+```bash
+scripts/dev/check-version.sh
+```
+
+检查 `VERSION` 格式、父 POM 的 `<revision>` 与 `VERSION` 相同且各模块版本写 `${revision}`、`Dockerfile` 的 `ARG OPSFLOW_VERSION` 不写具体版本、本项目镜像引用（如 compose 的默认镜像 `opsflow:x.y.z`）的版本与 `VERSION` 相同。升级说明 `docs/UPGRADE.md` 和 `docs/licensing/` 里的历史版本号不检查。
+
+## 5. 前端检查脚本（`scripts/dev`）
 
 CI 不跑这几个脚本，**改前端后提交前自己跑一遍**。都是只读检查，不改文件，有问题时退出码为 1：
 
@@ -100,6 +110,7 @@ node scripts/dev/check-i18n.js
 node scripts/dev/check-html-escape.js
 node scripts/dev/check-routes.js
 node scripts/dev/check-required-mark.js
+node scripts/dev/check-global-names.js
 ```
 
 | 脚本 | 检查什么 |
@@ -108,6 +119,7 @@ node scripts/dev/check-required-mark.js
 | `check-html-escape.js` | 拼进 HTML 的表达式是否都转义了：模板字面量里的 `${...}`、和 HTML 字符串用 `+` 拼接的表达式。`escapeHtml(...)`、`encodeURIComponent(...)`、数值、字面量等视为安全 |
 | `check-routes.js` | 以 `js/routes.js` 为准，核对路由表本身、`dashboard.html` 的菜单和区块、标题文案、loader 函数、`DashboardController` 的转发路径 |
 | `check-required-mark.js` | 必填项的标签带 `${REQUIRED_MARK}`，输入框带 `required`（或 `aria-required="true"`），星号、`required` 和提交时的校验一致 |
+| `check-global-names.js` | 不同脚本的顶层 `function` / `let` / `const` / `var` / `class` 不能同名。页面脚本共用一个全局作用域，同名函数会被后加载的悄悄覆盖（企业版扩展脚本和核心脚本之间尤其要注意），同名的 `let` / `const` 会让后加载的脚本报错 |
 
 `-v` 都可以打印更多细节。`ext-modules.js` 是这几个脚本共用的辅助模块，用来找带扩展页面的模块，社区版里不用管。
 
@@ -120,13 +132,13 @@ node scripts/dev/check-required-mark.js
 
 改了 `scripts/` 下的 shell 脚本，提交前跑一下 `shellcheck`；改了 `Dockerfile`，跑一下 `hadolint`。
 
-## 5. 数据库变更
+## 6. 数据库变更
 
 - 加一个新的 Flyway 版本文件：`core/src/main/resources/db/migration/V<N>__<说明>.sql`，`N` 接着现有的最大版本号。
 - **只增不删**：加表、加列、加数据，不删表、不删列、不改列的含义；已发布的版本文件不能修改。原因见 [ARCHITECTURE.md「数据库迁移」](ARCHITECTURE.md#4-数据库迁移)。
 - 在 [UPGRADE.md](UPGRADE.md) 的「未发布」段落写清楚这次的库变化和回退方式。
 
-## 6. 提交规范
+## 7. 提交规范
 
 - 提交信息格式：`<类型>(<范围>): <中文说明>`，范围可以省略。常用类型：
 

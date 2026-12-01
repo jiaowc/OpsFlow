@@ -1,6 +1,7 @@
 package com.opsflow.integration.pipeline.step.impl;
 
-import com.opsflow.integration.harbor.HarborCredentialService;
+import com.opsflow.integration.registry.ImageRegistryService;
+import com.opsflow.integration.registry.RegistryAddress;
 import com.opsflow.integration.pipeline.NodeCommandHelper;
 import com.opsflow.integration.pipeline.StageLogHelper;
 import com.opsflow.integration.pipeline.PipelineExecutionContext;
@@ -33,7 +34,7 @@ public class DockerBuildStepExecutor implements StepExecutor {
     private NodeCommandHelper nodeCommandHelper;
 
     @Autowired
-    private HarborCredentialService harborCredentialService;
+    private ImageRegistryService imageRegistryService;
 
     @Override
     public StepExecutionResult execute(String stepType, Map<String, String> stepParams, PipelineExecutionContext context) {
@@ -51,7 +52,7 @@ public class DockerBuildStepExecutor implements StepExecutor {
 
             String harbor = resolveHarbor(context);
             if (harbor == null || harbor.isEmpty()) {
-                result.setErrorMessage("Harbor 地址未配置，请在组件管理中配置 Harbor 组件");
+                result.setErrorMessage("镜像仓库地址未配置，请在「凭据与组件」中添加镜像仓库组件（Harbor 或 Docker Registry）");
                 return result;
             }
             String namespace = resolveNamespace(context);
@@ -68,6 +69,8 @@ public class DockerBuildStepExecutor implements StepExecutor {
 
             Map<String, String> buildVars = new HashMap<>();
             buildVars.put("harbor", harbor);
+            // ${registry} 与 ${harbor} 同值；${harbor} 保留兼容旧模版
+            buildVars.put("registry", harbor);
             buildVars.put("namespace", namespace);
             buildVars.put("serviceName", serviceName);
             buildVars.put("serviceCode", serviceName);
@@ -148,6 +151,7 @@ public class DockerBuildStepExecutor implements StepExecutor {
             result.getOutputData().put("dockerfilePath", dockerfilePath);
             result.getOutputData().put("harbor", harbor);
             result.getOutputData().put("harborRegistry", harbor);
+            result.getOutputData().put("registry", harbor);
             result.getOutputData().put("namespace", namespace);
             result.getOutputData().put("serviceName", serviceName);
             result.getOutputData().put("serviceCode", serviceName);
@@ -165,9 +169,9 @@ public class DockerBuildStepExecutor implements StepExecutor {
             }
 
             StageLogHelper.append(logBuilder, context, "\n======== 推送镜像 ========\n");
-            log.info("Docker 镜像构建成功，开始推送到 Harbor: {}", imageFullName);
-            String registry = HarborCredentialService.extractRegistryFromImage(imageFullName);
-            String loginPrefix = harborCredentialService.buildDockerLoginPrefix(registry, null);
+            log.info("Docker 镜像构建成功，开始推送到镜像仓库: {}", imageFullName);
+            String registry = RegistryAddress.extractRegistryFromImage(imageFullName);
+            String loginPrefix = imageRegistryService.buildDockerLoginPrefix(registry, null);
             NodeCommandHelper.CommandResult pushResult = nodeCommandHelper.runOnBuildNode(
                     context,
                     loginPrefix + "docker push " + NodeCommandHelper.shellQuote(imageFullName),
@@ -199,13 +203,13 @@ public class DockerBuildStepExecutor implements StepExecutor {
             harborRegistry = context.getEnvironment().getHarborRegistry();
         }
         if (harborRegistry == null || harborRegistry.trim().isEmpty()) {
-            harborRegistry = harborCredentialService.getRegistryHost(null);
+            harborRegistry = imageRegistryService.getRegistryHost(null);
         }
         return harborRegistry == null ? null : harborRegistry.trim();
     }
 
     /**
-     * Harbor 路径中的 namespace：优先 K8s 命名空间，否则用环境名称
+     * 镜像路径中的 namespace：优先 K8s 命名空间，否则用环境名称
      */
     private String resolveNamespace(PipelineExecutionContext context) {
         if (context.getEnvironment() == null) {
