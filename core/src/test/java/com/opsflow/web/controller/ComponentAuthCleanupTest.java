@@ -9,6 +9,8 @@ import com.opsflow.dao.mapper.ComponentMapper;
 import com.opsflow.dao.model.Component;
 import com.opsflow.service.CredentialService;
 import com.opsflow.support.MockInjector;
+import com.opsflow.support.MybatisTableInfo;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +27,12 @@ import static org.mockito.Mockito.when;
 
 /** 改认证方式时，旧的认证字段（尤其是密钥）不能残留在 auth_config 里 */
 class ComponentAuthCleanupTest {
+
+    /** 组件更新用了 LambdaUpdateWrapper，要先有 Component 的 lambda 缓存，不能依赖别的测试类先跑 */
+    @BeforeAll
+    static void initTableInfo() {
+        MybatisTableInfo.init(Component.class);
+    }
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private ComponentController controller;
