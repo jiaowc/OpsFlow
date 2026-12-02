@@ -21,6 +21,11 @@ async function loadStatistics() {
         }
         // 待审批数和发布漏斗只有扩展提供时才有值，为 null 时整块不显示
         toggleOverviewBlock('overviewDeployFunnelCard', data.deployFunnel != null);
+        // 没有漏斗时构建趋势占满这一排（加载失败走 catch，不动这个类）
+        const funnelCard = document.getElementById('overviewDeployFunnelCard');
+        if (funnelCard && funnelCard.parentElement) {
+            funnelCard.parentElement.classList.toggle('overview-secondary-single', data.deployFunnel == null);
+        }
         if (funnelEl && data.deployFunnel != null) {
             funnelEl.innerHTML = renderOverviewFunnel(data.deployFunnel);
         }
