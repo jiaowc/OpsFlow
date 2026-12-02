@@ -72,11 +72,22 @@ class PipelineSplitLogicTest {
         PipelineRebuildService rebuild = new PipelineRebuildService();
         ReflectionTestUtils.setField(rebuild, "support", new PipelineJobSupport());
         String out = rebuild.copyParamsForFullRebuild(
-                "{\"rollback\":\"true\",\"rollbackFromJobId\":\"9\",\"rollbackFromImage\":\"x\",\"k8sNamespace\":\"dev\"}");
+                "{\"rollback\":\"true\",\"rollbackFromJobId\":\"9\",\"rollbackFromImage\":\"x\",\"k8sNamespace\":\"dev\"}", false);
         assertEquals("{\"k8sNamespace\":\"dev\"}", out);
-        assertEquals("{}", rebuild.copyParamsForFullRebuild("{\"rollback\":\"true\"}"));
-        assertNull(rebuild.copyParamsForFullRebuild(null));
-        assertNull(rebuild.copyParamsForFullRebuild(" "));
+        assertEquals("{}", rebuild.copyParamsForFullRebuild("{\"rollback\":\"true\"}", false));
+        assertNull(rebuild.copyParamsForFullRebuild(null, false));
+        assertNull(rebuild.copyParamsForFullRebuild(" ", false));
+    }
+
+    @Test
+    void fullRebuildDropsImageParamsUnlessKept() {
+        PipelineRebuildService rebuild = new PipelineRebuildService();
+        ReflectionTestUtils.setField(rebuild, "support", new PipelineJobSupport());
+        String src = "{\"image\":\"r/a:1\",\"imageFullName\":\"r/a:1\",\"imageTag\":\"1\",\"k8sNamespace\":\"dev\"}";
+        assertEquals("{\"k8sNamespace\":\"dev\"}", rebuild.copyParamsForFullRebuild(src, false));
+        assertEquals("{}", rebuild.copyParamsForFullRebuild("{\"imageTag\":\"1\"}", false));
+        String kept = rebuild.copyParamsForFullRebuild("{\"rollback\":\"true\",\"imageTag\":\"1\"}", true);
+        assertEquals("{\"imageTag\":\"1\"}", kept);
     }
 
     // ---------- PipelineRollbackService ----------

@@ -3,6 +3,7 @@ package com.opsflow.service.impl.pipeline;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opsflow.api.dto.BuildResponse;
 import com.opsflow.common.constant.BuildStatus;
+import com.opsflow.common.constant.PipelineTypes;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.common.util.BuildJobCreatorUtils;
 import com.opsflow.common.util.JobNumberGenerator;
@@ -46,6 +47,9 @@ public class PipelineRebuildService {
 
     @Autowired
     private PipelineJobRunner runner;
+
+    @Autowired
+    private PipelineMapper pipelineMapper;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -108,8 +112,9 @@ public class PipelineRebuildService {
         newJob.setBranch(support.configuredBranch(configSource));
         newJob.setGitType(support.configuredGitType(configSource));
         newJob.setPipelineTemplateId(configSource.getPipelineTemplateId());
-        // Run 必须跑完整 CI+CD：若上次是回滚，buildParameters 会残留 rollback=true，需剔除
-        newJob.setBuildParameters(copyParamsForFullRebuild(configSource.getBuildParameters()));
+        // Run 必须跑完整 CI+CD：去掉回滚标记；回滚写入的镜像参数也要去掉（纯 CD 流水线除外）
+        newJob.setBuildParameters(copyParamsForFullRebuild(configSource.getBuildParameters(),
+                keepImageParams(configSource.getPipelineTemplateId())));
         newJob.setStatus(BuildStatus.BUILDING);
         newJob.setStartTime(LocalDateTime.now());
         BuildJobCreatorUtils.stampCreator(objectMapper, newJob,
@@ -139,13 +144,30 @@ public class PipelineRebuildService {
     }
 
     /**
-     * 复制构建参数供「Run」完整重建：去掉回滚标记，避免误跳过 CI。
+     * 纯 CD 流水线没有镜像制作步骤，Run 要沿用当前镜像，所以保留镜像参数；其余类型（含模版已删除）一律去掉。
      */
-    String copyParamsForFullRebuild(String sourceJson) {
+    private boolean keepImageParams(Long pipelineTemplateId) {
+        Pipeline pipeline = pipelineTemplateId != null ? pipelineMapper.selectById(pipelineTemplateId) : null;
+        return pipeline != null && PipelineTypes.CD.equals(PipelineTypes.normalize(pipeline.getPipelineType()));
+    }
+
+    /**
+     * 复制构建参数供「Run」完整重建：去掉回滚标记，避免误跳过 CI。
+     * <p>普通记录的构建参数里不会有镜像键，有就是回滚写入（或之后的 Run 一路复制下来）的，
+     * 所以不看回滚标记，按 {@code keepImage} 决定是否一并去掉 image / imageFullName / imageTag。</p>
+     *
+     * @param keepImage true 时保留镜像参数（纯 CD 流水线）
+     */
+    String copyParamsForFullRebuild(String sourceJson, boolean keepImage) {
         Map<String, String> params = new HashMap<>(support.parseBuildParamMap(sourceJson));
         params.remove("rollback");
         params.remove("rollbackFromJobId");
         params.remove("rollbackFromImage");
+        if (!keepImage) {
+            params.remove("image");
+            params.remove("imageFullName");
+            params.remove("imageTag");
+        }
         if (params.isEmpty()) {
             return sourceJson == null || sourceJson.trim().isEmpty() ? null : "{}";
         }

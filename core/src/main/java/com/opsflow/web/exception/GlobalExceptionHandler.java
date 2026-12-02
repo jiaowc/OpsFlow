@@ -5,15 +5,18 @@ import com.opsflow.common.exception.BusinessException;
 import com.opsflow.web.audit.AuditLogInterceptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 
 import javax.servlet.http.HttpServletRequest;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 全局异常处理器
@@ -93,6 +96,24 @@ public class GlobalExceptionHandler {
             org.springframework.http.converter.HttpMessageNotReadableException e, HttpServletRequest request) {
         logger.warn("请求体无法解析: {}", rootMessage(e));
         return badRequest(request, "参数错误", "请求体格式不正确");
+    }
+
+    /** 接口不支持该请求方法：405，Allow 头列出支持的方法；属于调用方错误，只记一行 WARN */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Map<String, Object>> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException e, HttpServletRequest request) {
+        String message = "接口不支持 " + e.getMethod() + " 请求";
+        request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
+        logger.warn("请求方法不支持: {} {}", e.getMethod(), request.getRequestURI());
+        Map<String, Object> error = new HashMap<>();
+        error.put("error", "请求方法不支持");
+        error.put("message", message);
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED);
+        Set<HttpMethod> allowed = e.getSupportedHttpMethods();
+        if (allowed != null && !allowed.isEmpty()) {
+            builder.allow(allowed.toArray(new HttpMethod[0]));
+        }
+        return builder.body(error);
     }
 
     /** 其余数据库错误：详情只进日志，避免把 SQL 和表结构返回给前端 */
