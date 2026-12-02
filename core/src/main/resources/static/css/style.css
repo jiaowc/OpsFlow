@@ -830,6 +830,11 @@ body.login-page::before {
     gap: 18px;
 }
 
+/* 工作台第二排没有发布漏斗（社区版）时，构建趋势占满整行；类由 statistics.js 切换 */
+.stats-layout.overview-secondary-single {
+    grid-template-columns: 1fr;
+}
+
 .stats-summary-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -940,7 +945,9 @@ body.login-page::before {
 
 .overview-action-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    /* 按实际显示的卡片数平分整行：社区版没有「我的待审批」时 3 等分，企业版 4 等分（display:none 的卡片不占列） */
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 14px;
     margin-bottom: 16px;
 }
@@ -1147,12 +1154,14 @@ body.login-page::before {
 
 @media (max-width: 1100px) {
     .overview-action-grid {
+        grid-auto-flow: row;
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
 @media (max-width: 640px) {
     .overview-action-grid {
+        grid-auto-flow: row;
         grid-template-columns: 1fr;
     }
 }
