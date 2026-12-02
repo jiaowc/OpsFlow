@@ -1,6 +1,7 @@
 package com.opsflow.web.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.opsflow.api.dto.ComponentDTO;
 import com.opsflow.common.constant.ComponentAuthTypes;
 import com.opsflow.common.exception.BusinessException;
@@ -203,10 +204,28 @@ public class ComponentController {
         validateManualAuthConfig(component);
         
         component.setUpdateTime(LocalDateTime.now());
-        componentMapper.updateById(component);
+        componentMapper.update(component, authClearingUpdate(component));
         invalidateComponentTestCache(id);
         
         return getComponentDTO(component);
+    }
+
+    /**
+     * 按 id 更新组件，并把被清空的认证列显式写成 NULL。
+     * <p>updateById 默认跳过值为 null 的字段：改成无需认证、钥匙串和手填互相切换时，
+     * 实体上的 authConfig / credentialId 虽然置了 null，库里的旧值却会原样保留。
+     * 这里只对值为 null 的这两列追加 SET NULL；有值时仍走实体字段写入（authConfig 经加密 typeHandler）。</p>
+     */
+    private LambdaUpdateWrapper<Component> authClearingUpdate(Component component) {
+        LambdaUpdateWrapper<Component> wrapper = new LambdaUpdateWrapper<Component>()
+                .eq(Component::getId, component.getId());
+        if (component.getAuthConfig() == null) {
+            wrapper.set(Component::getAuthConfig, null);
+        }
+        if (component.getCredentialId() == null) {
+            wrapper.set(Component::getCredentialId, null);
+        }
+        return wrapper;
     }
 
     /**
