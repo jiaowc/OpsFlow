@@ -1,8 +1,6 @@
 package com.opsflow.service.impl;
 
-import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
-import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.dao.mapper.ProjectMemberMapper;
 import com.opsflow.dao.mapper.ServiceMapper;
@@ -11,7 +9,7 @@ import com.opsflow.dao.mapper.UserRoleMapper;
 import com.opsflow.dao.model.ProjectMember;
 import com.opsflow.dao.model.Service;
 import com.opsflow.service.ProjectAccessService;
-import org.apache.ibatis.builder.MapperBuilderAssistant;
+import com.opsflow.support.MybatisTableInfo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +46,7 @@ class ProjectAccessServiceImplTest {
     @BeforeAll
     static void registerTableInfo() {
         // 生产代码用了 LambdaQueryWrapper.select(ProjectMember::getProjectId)，脱离 Spring 时需要手工注册实体的表信息
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), ProjectMember.class);
+        MybatisTableInfo.init(ProjectMember.class);
     }
 
     @BeforeEach

@@ -1,7 +1,5 @@
 package com.opsflow.service.impl.pipeline;
 
-import com.baomidou.mybatisplus.core.MybatisConfiguration;
-import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.opsflow.api.dto.BuildResponse;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.common.util.GitRepoKey;
@@ -15,7 +13,7 @@ import com.opsflow.dao.model.Service;
 import com.opsflow.service.ProjectAccessService;
 import com.opsflow.spi.ProdDeployPolicy;
 import com.opsflow.spi.ProdDeployTestSupport;
-import org.apache.ibatis.builder.MapperBuilderAssistant;
+import com.opsflow.support.MybatisTableInfo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,7 +52,7 @@ class PipelineWebhookProdDeployTest {
 
     @BeforeAll
     static void initMybatisLambda() {
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), PipelineWebhookTrigger.class);
+        MybatisTableInfo.init(PipelineWebhookTrigger.class);
     }
 
     @BeforeEach

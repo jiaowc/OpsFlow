@@ -14,6 +14,8 @@ import com.opsflow.dao.model.Cluster;
 import com.opsflow.dao.model.Component;
 import com.opsflow.dao.model.Env;
 import com.opsflow.support.MockInjector;
+import com.opsflow.support.MybatisTableInfo;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -30,6 +32,12 @@ import static org.mockito.Mockito.when;
 
 /** 集群、环境、节点、组件表单的必填项（以前端星号为准） */
 class InfraControllersRequiredTest {
+
+    /** 组件更新用了 LambdaUpdateWrapper，要先有 Component 的 lambda 缓存，不能依赖别的测试类先跑 */
+    @BeforeAll
+    static void initTableInfo() {
+        MybatisTableInfo.init(Component.class);
+    }
 
     private static String error(Runnable call) {
         return assertThrows(BusinessException.class, call::run).getMessage();

@@ -1,16 +1,14 @@
 package com.opsflow.web.controller;
 
-import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.update.Update;
-import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.opsflow.api.dto.ComponentDTO;
 import com.opsflow.api.dto.CredentialDTO;
 import com.opsflow.dao.mapper.ComponentMapper;
 import com.opsflow.dao.model.Component;
 import com.opsflow.service.CredentialService;
 import com.opsflow.support.MockInjector;
-import org.apache.ibatis.builder.MapperBuilderAssistant;
+import com.opsflow.support.MybatisTableInfo;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,7 +43,7 @@ class ComponentAuthNullUpdateTest {
 
     @BeforeAll
     static void initTableInfo() {
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), Component.class);
+        MybatisTableInfo.init(Component.class);
     }
 
     @BeforeEach
