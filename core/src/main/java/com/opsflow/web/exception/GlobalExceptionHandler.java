@@ -2,7 +2,6 @@ package com.opsflow.web.exception;
 
 import com.opsflow.common.exception.AccessDeniedException;
 import com.opsflow.common.exception.BusinessException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opsflow.web.audit.AuditLogInterceptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,12 +22,8 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 
 import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,8 +36,6 @@ public class GlobalExceptionHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-    private static final ObjectMapper JSON = new ObjectMapper();
-
     /** 上传大小上限（spring.servlet.multipart），只用于提示文案；没有时用通用文案 */
     @Autowired(required = false)
     private MultipartProperties multipartProperties;
@@ -51,20 +44,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleAccessDeniedException(AccessDeniedException e, HttpServletRequest request) {
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, e.getMessage());
         logger.warn("无权限: {}", e.getMessage());
-        Map<String, Object> error = new HashMap<>();
-        error.put("error", "无权限");
-        error.put("message", e.getMessage());
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
+        return ErrorResponses.of(HttpStatus.FORBIDDEN, "无权限", e.getMessage());
     }
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<Map<String, Object>> handleBusinessException(BusinessException e, HttpServletRequest request) {
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, e.getMessage());
         logger.warn("业务错误: {}", e.getMessage());
-        Map<String, Object> error = new HashMap<>();
-        error.put("error", "业务错误");
-        error.put("message", e.getMessage());
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+        return ErrorResponses.of(HttpStatus.BAD_REQUEST, "业务错误", e.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -78,10 +65,7 @@ public class GlobalExceptionHandler {
             logger.warn("参数错误: {}", e.getMessage());
         }
         logger.debug("参数错误堆栈", e);
-        Map<String, Object> error = new HashMap<>();
-        error.put("error", "参数错误");
-        error.put("message", e.getMessage());
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+        return ErrorResponses.of(HttpStatus.BAD_REQUEST, "参数错误", e.getMessage());
     }
 
     /** 唯一键冲突：只告诉用户「已存在」，不回显 SQL */
@@ -133,15 +117,12 @@ public class GlobalExceptionHandler {
         String message = "接口不支持 " + e.getMethod() + " 请求";
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
         logger.warn("请求方法不支持: {} {}", e.getMethod(), request.getRequestURI());
-        Map<String, Object> error = new HashMap<>();
-        error.put("error", "请求方法不支持");
-        error.put("message", message);
-        ResponseEntity.BodyBuilder builder = ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED);
+        ResponseEntity.BodyBuilder builder = ErrorResponses.status(HttpStatus.METHOD_NOT_ALLOWED);
         Set<HttpMethod> allowed = e.getSupportedHttpMethods();
         if (allowed != null && !allowed.isEmpty()) {
             builder.allow(allowed.toArray(new HttpMethod[0]));
         }
-        return builder.body(error);
+        return builder.body(ErrorResponses.body("请求方法不支持", message));
     }
 
     /** 请求的 Content-Type 接口不支持：415，Accept 头列出支持的格式 */
@@ -157,36 +138,24 @@ public class GlobalExceptionHandler {
         }
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
         logger.warn("请求格式不支持: {} {}", actual, request.getRequestURI());
-        Map<String, Object> error = new HashMap<>();
-        error.put("error", "请求格式不支持");
-        error.put("message", message);
-        ResponseEntity.BodyBuilder builder = ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        ResponseEntity.BodyBuilder builder = ErrorResponses.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
         if (supported != null && !supported.isEmpty()) {
             builder.header(HttpHeaders.ACCEPT, MediaType.toString(supported));
         }
-        return builder.body(error);
+        return builder.body(ErrorResponses.body("请求格式不支持", message));
     }
 
     /**
      * 客户端要求的返回格式无法满足：406。
-     * 不能再返回 ResponseEntity（又要按 Accept 协商，会再次失败成空正文），直接写 JSON 说明。
+     * 返回体经 {@link ErrorResponses} 预设 application/json，不再按 Accept 协商，所以能写出 JSON 说明。
      */
     @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
-    public void handleMediaTypeNotAcceptable(HttpMediaTypeNotAcceptableException e,
-                                             HttpServletRequest request, HttpServletResponse response) throws IOException {
+    public ResponseEntity<Map<String, Object>> handleMediaTypeNotAcceptable(
+            HttpMediaTypeNotAcceptableException e, HttpServletRequest request) {
         String message = "接口只能返回 JSON，请把 Accept 设为 application/json 或 */*";
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
         logger.warn("返回格式不支持: Accept={} {}", request.getHeader(HttpHeaders.ACCEPT), request.getRequestURI());
-        if (response.isCommitted()) {
-            return;
-        }
-        Map<String, Object> error = new HashMap<>();
-        error.put("error", "返回格式不支持");
-        error.put("message", message);
-        response.setStatus(HttpStatus.NOT_ACCEPTABLE.value());
-        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.getWriter().write(JSON.writeValueAsString(error));
+        return ErrorResponses.of(HttpStatus.NOT_ACCEPTABLE, "返回格式不支持", message);
     }
 
     /** 上传内容超过 spring.servlet.multipart 的大小限制：413，提示里写明上限 */
@@ -196,10 +165,7 @@ public class GlobalExceptionHandler {
         String message = uploadLimitMessage();
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
         logger.warn("上传文件过大: {} {}", request.getRequestURI(), rootMessage(e));
-        Map<String, Object> error = new HashMap<>();
-        error.put("error", "上传文件过大");
-        error.put("message", message);
-        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(error);
+        return ErrorResponses.of(HttpStatus.PAYLOAD_TOO_LARGE, "上传文件过大", message);
     }
 
     /** 其他 multipart 解析失败（格式不对、流中断等） */
@@ -246,18 +212,12 @@ public class GlobalExceptionHandler {
         String message = "数据库操作失败，请稍后重试或联系管理员";
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
         logger.error("数据库错误: {}", e.getMessage(), e);
-        Map<String, Object> error = new HashMap<>();
-        error.put("error", "服务器错误");
-        error.put("message", message);
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+        return ErrorResponses.of(HttpStatus.INTERNAL_SERVER_ERROR, "服务器错误", message);
     }
 
     private ResponseEntity<Map<String, Object>> badRequest(HttpServletRequest request, String title, String message) {
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
-        Map<String, Object> error = new HashMap<>();
-        error.put("error", title);
-        error.put("message", message);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+        return ErrorResponses.of(HttpStatus.BAD_REQUEST, title, message);
     }
 
     private static String rootMessage(Throwable e) {
@@ -272,20 +232,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleRuntimeException(RuntimeException e, HttpServletRequest request) {
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, e.getMessage());
         logger.error("运行时错误: {}", e.getMessage(), e);
-        Map<String, Object> error = new HashMap<>();
-        error.put("error", "服务器错误");
-        error.put("message", e.getMessage());
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+        return ErrorResponses.of(HttpStatus.INTERNAL_SERVER_ERROR, "服务器错误", e.getMessage());
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleException(Exception e, HttpServletRequest request) {
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, e.getMessage());
         logger.error("未知错误: {}", e.getMessage(), e);
-        Map<String, Object> error = new HashMap<>();
-        error.put("error", "未知错误");
-        error.put("message", e.getMessage());
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+        return ErrorResponses.of(HttpStatus.INTERNAL_SERVER_ERROR, "未知错误", e.getMessage());
     }
 }
 

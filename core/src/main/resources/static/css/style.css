@@ -315,6 +315,74 @@ body.login-page::before {
     min-height: 20px;
 }
 
+/* 错误页（error-page/error.html）：内容区底色上一张居中卡片，按钮沿用登录按钮 */
+body.error-page {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px;
+    box-sizing: border-box;
+}
+
+.error-card {
+    width: 100%;
+    max-width: 440px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    padding: 40px 36px 32px;
+    text-align: center;
+}
+
+.error-code {
+    margin: 0;
+    font-size: 56px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    color: var(--primary);
+}
+
+.error-title {
+    margin: 16px 0 8px;
+    font-size: var(--fs-xl);
+    font-weight: 600;
+    color: var(--text-1);
+}
+
+.error-desc {
+    margin: 0 0 28px;
+    font-size: var(--fs-base);
+    line-height: 1.6;
+    color: var(--text-3);
+}
+
+.error-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.error-home {
+    display: block;
+    box-sizing: border-box;
+    text-decoration: none;
+}
+
+.error-back {
+    padding: 10px;
+    background: none;
+    border: none;
+    color: var(--text-2);
+    font-size: var(--fs-base);
+    cursor: pointer;
+}
+
+.error-back:hover {
+    color: var(--primary);
+}
+
 /* 控制台页面样式 */
 .dashboard-container {
     min-height: 100vh;
@@ -1057,6 +1125,8 @@ body.login-page::before {
     flex-direction: column-reverse;
     justify-content: flex-start;
     width: 70%;
+    /* 趋势占满整行（社区版没有发布漏斗）或宽屏时不再变粗；1440 宽下企业版本来就是 64px */
+    max-width: 64px;
     margin: 0 auto 6px;
     border-radius: 4px 4px 0 0;
     overflow: hidden;

@@ -155,6 +155,16 @@
             'common.noPermission': '无权限',
 
             'license.feature.generic': '该功能为企业版功能，请导入有效 License',
+
+            // 错误页（error-page/error.html + js/error-page.js）；中文与 ApiAwareErrorController 填的文案一致
+            'error.page.404.title': '页面不存在',
+            'error.page.404.desc': '你访问的页面不存在，可能地址有误或页面已移除。',
+            'error.page.4xx.title': '请求错误',
+            'error.page.4xx.desc': '请求无法完成，请检查后重试。',
+            'error.page.5xx.title': '服务器错误',
+            'error.page.5xx.desc': '服务器出了点问题，请稍后重试；如果一直出现，请联系管理员。',
+            'error.page.home': '返回工作台',
+            'error.page.back': '返回上一页',
         },
         en: {
             'app.name': 'OPSFLOW',
@@ -298,6 +308,15 @@
             'common.noPermission': 'Permission denied',
 
             'license.feature.generic': 'This is an Enterprise feature. Import a valid License to unlock.',
+
+            'error.page.404.title': 'Page not found',
+            'error.page.404.desc': 'The page you are looking for does not exist. The address may be wrong or the page has been removed.',
+            'error.page.4xx.title': 'Request error',
+            'error.page.4xx.desc': 'The request could not be completed. Please check it and try again.',
+            'error.page.5xx.title': 'Server error',
+            'error.page.5xx.desc': 'Something went wrong on the server. Please try again later; if it keeps happening, contact your administrator.',
+            'error.page.home': 'Back to workbench',
+            'error.page.back': 'Go back',
         }
     };
 

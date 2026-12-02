@@ -37,7 +37,8 @@ public class ApiErrorAttributes extends DefaultErrorAttributes {
         return attributes;
     }
 
-    private static String[] describe(HttpStatus status, String path) {
+    /** 状态码对应的中文类别和说明；错误页的标题也用它（{@link ApiAwareErrorController}） */
+    static String[] describe(HttpStatus status, String path) {
         if (status.is5xxServerError()) {
             return new String[]{"服务器错误", "服务器内部错误，请稍后重试或联系管理员"};
         }

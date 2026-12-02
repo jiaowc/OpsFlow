@@ -46,7 +46,8 @@ async function loadAndMeasure(page, edition) {
             rowWidth: w(row),
             trendWidth: w(row.children[0]),
             funnelShown: shown(funnel),
-            funnelWidth: w(funnel)
+            funnelWidth: w(funnel),
+            barWidths: Array.from(document.querySelectorAll('#overviewBuildTrend .overview-trend-stack')).map(w)
         };
     })()`);
 }
@@ -84,5 +85,13 @@ suite('工作台布局', '/__test__/core/statistics.html', ({ test }) => {
         assert.strictEqual(m.funnelShown, true);
         const ratio = m.trendWidth / m.funnelWidth;
         assert.ok(Math.abs(ratio - 2) < 0.1, `趋势 ${m.trendWidth} : 漏斗 ${m.funnelWidth} = ${ratio.toFixed(2)}`);
+    });
+
+    test('构建趋势的柱子不超过 64px（社区版趋势占满整行时也不变粗）', async page => {
+        for (const edition of ['ce', 'ee']) {
+            const m = await loadAndMeasure(page, edition);
+            assert.strictEqual(m.barWidths.length, 7);
+            assert.ok(Math.max(...m.barWidths) <= 64.5, `${edition} 柱宽 ${m.barWidths.join(', ')}，趋势卡片 ${m.trendWidth}`);
+        }
     });
 });
