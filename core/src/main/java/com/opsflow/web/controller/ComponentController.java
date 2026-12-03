@@ -175,7 +175,7 @@ public class ComponentController {
     public ComponentDTO updateComponent(@PathVariable Long id, @RequestBody ComponentDTO request) {
         Component component = componentMapper.selectById(id);
         if (component == null) {
-            return null;
+            throw new NotFoundException("组件不存在");
         }
 
         validateComponentAuth(request);

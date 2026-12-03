@@ -1,6 +1,6 @@
 package com.opsflow.web.controller;
 
-import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.dao.mapper.UserMapper;
 import com.opsflow.dao.model.User;
 import com.opsflow.service.TwoFactorService;
@@ -37,7 +37,7 @@ public class TwoFactorAdminController {
     public Map<String, Object> reset(@PathVariable Long id) {
         User user = userMapper.selectById(id);
         if (user == null) {
-            throw new BusinessException("用户不存在");
+            throw new NotFoundException("用户不存在");
         }
         twoFactorService.remove(id);
         Map<String, Object> out = new HashMap<>();

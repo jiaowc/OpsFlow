@@ -86,7 +86,7 @@ public class EnvController {
     public EnvDTO updateEnv(@PathVariable Long id, @RequestBody EnvDTO request) {
         Env env = envMapper.selectById(id);
         if (env == null) {
-            return null;
+            throw new NotFoundException("环境不存在");
         }
         
         // 环境类型没带表示不改（以前会被置空后按名称重新推断），带了空值拒绝

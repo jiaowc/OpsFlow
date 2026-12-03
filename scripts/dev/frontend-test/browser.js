@@ -46,8 +46,18 @@ function chromeVersion(bin) {
 }
 
 const DEFAULT_TIMEOUT = 5000;
-/** 关浏览器时等主进程退出的上限，超过就强制结束 */
+/** 关浏览器时等主进程退出、等子进程退出的上限，超过就强制结束 */
 const EXIT_TIMEOUT = 5000;
+/** 查还有没有进程在用 profile 目录的间隔 */
+const PROFILE_POLL_MS = 50;
+/** 删 profile 目录最多试几次，每次删完隔多久确认目录没被重新建出来 */
+const REMOVE_ATTEMPTS = 5;
+const REMOVE_RECHECK_MS = 100;
+
+/** 把路径转成 pgrep 用的正则（按字面匹配） */
+function escapeRegExp(text) {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 /** 超时用的等待（配合 Promise.race）：计时器 unref，竞争结束后不会拖住进程退出 */
 function delay(ms, value) {
@@ -226,13 +236,59 @@ async function launch() {
             proc.kill('SIGKILL');
             await Promise.race([exited, delay(2000)]);
         }
+        // 主进程退出不等于 Chrome 都退出了：Linux 上 zygote / renderer / 网络服务等子进程还会活一会儿，
+        // 继续往 profile 里写（主进程被强杀时更明显）。先等用这个目录的进程都退出，超时就强杀它们
+        if (!await waitProfileFree(EXIT_TIMEOUT)) {
+            killProfileProcesses();
+            await waitProfileFree(2000);
+        }
+        await removeProfile();
+    }
+
+    /** 命令行里带 profile 目录的进程（pgrep -fl 的输出，每行以 pid 开头）；'' 表示没有，null 表示无法判断（如没装 pgrep） */
+    function profileProcesses() {
         try {
-            // 主进程退出后，Chrome 的子进程（网络服务等）可能还在往目录里写最后几个文件，
-            // 删到一半撞上就是 ENOTEMPTY：可重试的错误重试几次
-            fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+            return execFileSync('pgrep', ['-fl', '--', escapeRegExp(userDataDir)], { encoding: 'utf8' }).trim();
         } catch (e) {
+            return e.status === 1 ? '' : null;
+        }
+    }
+
+    function killProfileProcesses() {
+        for (const line of (profileProcesses() || '').split('\n').filter(Boolean)) {
+            try { process.kill(Number(line.split(' ')[0]), 'SIGKILL'); } catch (e) { /* 已退出 */ }
+        }
+    }
+
+    /** 等到没有进程用 profile 目录，返回是否等到；无法判断时直接返回 true（只靠下面删除时的重试） */
+    async function waitProfileFree(ms) {
+        const deadline = Date.now() + ms;
+        for (;;) {
+            const procs = profileProcesses();
+            if (!procs) return true;
+            if (Date.now() > deadline) return false;
+            await delay(PROFILE_POLL_MS);
+        }
+    }
+
+    /** 删掉 profile 目录；删完隔一会儿再确认一次，漏网的进程可能又把目录建了出来。失败只打警告，不抛异常 */
+    async function removeProfile() {
+        let lastError = null;
+        for (let i = 0; i < REMOVE_ATTEMPTS; i++) {
+            try {
+                // 删到一半正好有进程写入就是 ENOTEMPTY：可重试的错误重试几次
+                fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+                lastError = null;
+            } catch (e) {
+                lastError = e;
+            }
+            await delay(REMOVE_RECHECK_MS);
+            if (!fs.existsSync(userDataDir)) break;
+        }
+        if (lastError || fs.existsSync(userDataDir)) {
             // 只是临时目录没删干净，不影响测试结论
-            console.warn('[frontend-test] 删除浏览器临时目录失败（不影响测试结果）：' + userDataDir + '：' + e.message);
+            console.warn('[frontend-test] 删除浏览器临时目录失败（不影响测试结果）：' + userDataDir + '：' +
+                (lastError ? lastError.message : '删除后目录又出现了') + '；仍在用它的进程：' + (profileProcesses() || '无'));
         }
     }
 

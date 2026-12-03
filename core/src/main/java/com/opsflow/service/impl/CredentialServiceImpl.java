@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opsflow.api.dto.CredentialDTO;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.RequiredFields;
 import com.opsflow.dao.mapper.CredentialMapper;
 import com.opsflow.dao.model.Credential;
@@ -92,7 +93,7 @@ public class CredentialServiceImpl implements CredentialService {
     public CredentialDTO update(Long id, CredentialDTO request) {
         Credential credential = credentialMapper.selectById(id);
         if (credential == null) {
-            throw new BusinessException("钥匙不存在");
+            throw new NotFoundException("钥匙不存在");
         }
         validateRequest(request, false);
         assertNameUnique(request.getName(), id);

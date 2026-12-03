@@ -21,6 +21,8 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    # 正常不到 1 分钟；超时上限避免卡住时等满 GitHub 默认的 6 小时
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: 版本号一致性（scripts/dev/check-version.sh）
@@ -36,6 +38,8 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    # 正常不到 1 分钟；1.1.9 时前端测试收尾卡住，这个 job 跑满 6 小时才被取消
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -57,13 +61,31 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    # 正常约 2 分钟
+    timeout-minutes: 30
+    env:
+      # Maven 下载遇到 429 / 503 时多重试几次：默认重试 3 次、间隔 5s 起线性递增（共约 30s），
+      # 这里改为 5 次、10s 起（共约 150s）。服务端带 Retry-After 时按它等。只影响下载，不影响构建结果
+      MAVEN_OPTS: >-
+        -Daether.connector.http.retryHandler.count=5
+        -Daether.connector.http.retryHandler.interval=10000
+        -Daether.connector.http.retryHandler.serviceUnavailable=429,503
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
-          cache: maven
+      - name: Maven 本地仓库缓存
+        # 不用 setup-java 的 cache: maven：它的 key 是 pom 哈希且没有 restore-keys，发版改版本号后
+        # PR、main、tag 三次运行都是空缓存，全量从 Maven Central 下载，容易被限流（429）。
+        # 这里精确 key 没命中时按前缀恢复最近一次的缓存（tag 和其他分支都能读到 main 的缓存）
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-
       - name: tag、pom 与 VERSION 一致
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -96,6 +118,8 @@ jobs:
   image:
     needs: [lint, test, frontend]
     runs-on: ubuntu-latest
+    # 发版构建双架构（arm64 经 QEMU）较慢
+    timeout-minutes: 60
     strategy:
       # 一个镜像失败不要取消另一个，方便看清是哪个 Dockerfile 的问题
       fail-fast: false

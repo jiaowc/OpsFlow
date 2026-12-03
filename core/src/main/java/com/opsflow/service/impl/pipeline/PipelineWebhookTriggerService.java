@@ -3,6 +3,7 @@ package com.opsflow.service.impl.pipeline;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.opsflow.api.dto.BuildResponse;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.GitRepoKey;
 import com.opsflow.dao.mapper.*;
 import com.opsflow.dao.model.*;
@@ -64,7 +65,7 @@ public class PipelineWebhookTriggerService {
     public void setWebhookEnabled(Long jobId, boolean enabled) {
         BuildJob ref = buildJobMapper.selectById(jobId);
         if (ref == null) {
-            throw new BusinessException("流水线任务不存在");
+            throw new NotFoundException("流水线任务不存在");
         }
         support.assertJobEnvAccessible(ref);
         projectAccessService.assertCanOperateService(ref.getServiceId());

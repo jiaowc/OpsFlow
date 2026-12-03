@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.opsflow.api.dto.UserDTO;
 import com.opsflow.api.dto.RoleDTO;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.RequiredFields;
 import com.opsflow.dao.mapper.*;
 import com.opsflow.dao.model.*;
@@ -97,7 +98,7 @@ public class UserController {
     public UserDTO getUser(@PathVariable Long id) {
         User user = userMapper.selectById(id);
         if (user == null) {
-            throw new BusinessException("用户不存在");
+            throw new NotFoundException("用户不存在");
         }
         UserDTO dto = getUserDTO(user);
         dto.setTwoFactorEnabled(twoFactorService.isEnrolled(id));
@@ -153,7 +154,7 @@ public class UserController {
     public UserDTO updateUser(@PathVariable Long id, @RequestBody UserDTO request) {
         User user = userMapper.selectById(id);
         if (user == null) {
-            throw new BusinessException("用户不存在");
+            throw new NotFoundException("用户不存在");
         }
         
         // 用户名没带表示不改，带了空值拒绝
@@ -215,7 +216,7 @@ public class UserController {
     public void deleteUser(@PathVariable Long id) {
         User user = userMapper.selectById(id);
         if (user == null) {
-            throw new BusinessException("用户不存在");
+            throw new NotFoundException("用户不存在");
         }
         if (id.equals(currentUserId())) {
             throw new BusinessException("不能删除自己的账号");

@@ -105,7 +105,7 @@ public class NodeController {
     public BuildNodeDTO updateNode(@PathVariable Long id, @RequestBody BuildNodeDTO request) {
         BuildNode node = buildNodeMapper.selectById(id);
         if (node == null) {
-            return null;
+            throw new NotFoundException("节点不存在");
         }
 
         // 密码/私钥留空表示不修改；Jackson 缺省字段为 null，BeanUtils 会误覆盖成空
@@ -180,7 +180,7 @@ public class NodeController {
     public BuildNodeDTO resetHostKey(@PathVariable Long id) {
         BuildNode node = buildNodeMapper.selectById(id);
         if (node == null) {
-            throw new BusinessException("节点不存在");
+            throw new NotFoundException("节点不存在");
         }
         clearHostKey(id);
         log.warn("节点 SSH 主机指纹已重置: id={} name={} 旧指纹={}", id, node.getName(), node.getHostKeyFingerprint());
@@ -207,7 +207,7 @@ public class NodeController {
     @DeleteMapping("/{id}")
     public boolean deleteNode(@PathVariable Long id) {
         if (buildNodeMapper.selectById(id) == null) {
-            throw new BusinessException("节点不存在");
+            throw new NotFoundException("节点不存在");
         }
         return buildNodeMapper.deleteById(id) > 0;
     }

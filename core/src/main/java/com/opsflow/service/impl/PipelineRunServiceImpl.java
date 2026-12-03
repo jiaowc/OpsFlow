@@ -11,6 +11,7 @@ import com.opsflow.api.dto.PipelineViewDTO;
 import com.opsflow.api.dto.RollbackCandidateDTO;
 import com.opsflow.api.dto.RollbackRequest;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.dao.mapper.*;
 import com.opsflow.dao.model.*;
 import com.opsflow.integration.pipeline.StageLogStore;
@@ -234,7 +235,7 @@ public class PipelineRunServiceImpl implements PipelineRunService {
     public PipelineJobViewDTO updatePipelineJob(Long buildJobId, BuildRequest request) {
         BuildJob buildJob = buildJobMapper.selectById(buildJobId);
         if (buildJob == null) {
-            throw new BusinessException("流水线任务不存在");
+            throw new NotFoundException("流水线任务不存在");
         }
         support.assertJobEnvAccessible(buildJob);
         if (buildJob.getDeployTaskId() != null) {
@@ -295,7 +296,7 @@ public class PipelineRunServiceImpl implements PipelineRunService {
     public boolean deletePipelineJob(Long buildJobId) {
         BuildJob buildJob = buildJobMapper.selectById(buildJobId);
         if (buildJob == null) {
-            throw new BusinessException("流水线任务不存在");
+            throw new NotFoundException("流水线任务不存在");
         }
         support.assertJobEnvAccessible(buildJob);
         projectAccessService.assertCanOperateService(buildJob.getServiceId());
@@ -353,7 +354,7 @@ public class PipelineRunServiceImpl implements PipelineRunService {
     public void assertJobAccessible(Long jobId) {
         BuildJob job = jobId != null ? buildJobMapper.selectById(jobId) : null;
         if (job == null) {
-            throw new BusinessException("流水线任务不存在");
+            throw new NotFoundException("流水线任务不存在");
         }
         support.assertJobEnvAccessible(job);
     }

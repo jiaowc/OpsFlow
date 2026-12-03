@@ -224,36 +224,9 @@ public class GlobalExceptionHandler {
         return ErrorResponses.of(HttpStatus.INTERNAL_SERVER_ERROR, "服务器错误", message);
     }
 
-    /**
-     * 调用方错误（4xx）统一记一行 WARN：「类别: 详情（方法 路径[，位置 类.方法(文件:行)]）」。
-     * 路径用 getRequestURI，不带查询串，避免把 token 之类的参数写进日志；
-     * 传了异常（项目代码自己抛的）时带抛出位置，完整堆栈只在 DEBUG 输出。
-     */
+    /** 调用方错误（4xx）统一记一行 WARN，格式见 {@link ClientErrorLog#warn} */
     private static void warnClientError(HttpServletRequest request, String category, String detail, Throwable e) {
-        String where = request.getMethod() + " " + request.getRequestURI();
-        StackTraceElement site = e != null ? throwSite(e) : null;
-        if (site != null) {
-            logger.warn("{}: {}（{}，位置 {}）", category, detail, where, site);
-        } else {
-            logger.warn("{}: {}（{}）", category, detail, where);
-        }
-        if (e != null) {
-            logger.debug(category + "堆栈", e);
-        }
-    }
-
-    /** 抛出位置：堆栈里第一个项目自己的帧（com.opsflow.），没有时取第一帧 */
-    static StackTraceElement throwSite(Throwable e) {
-        StackTraceElement[] trace = e.getStackTrace();
-        if (trace == null || trace.length == 0) {
-            return null;
-        }
-        for (StackTraceElement frame : trace) {
-            if (frame.getClassName().startsWith("com.opsflow.")) {
-                return frame;
-            }
-        }
-        return trace[0];
+        ClientErrorLog.warn(logger, request, category, detail, e);
     }
 
     /**

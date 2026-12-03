@@ -105,7 +105,7 @@ public class RoleController {
     public RoleDTO updateRole(@PathVariable Long id, @RequestBody RoleDTO request) {
         Role role = roleMapper.selectById(id);
         if (role == null) {
-            throw new BusinessException("角色不存在");
+            throw new NotFoundException("角色不存在");
         }
         // 名称、代码没带表示不改，带了空值拒绝
         request.setName(RequiredFields.optionalText(request.getName(), "角色名称"));
@@ -155,7 +155,7 @@ public class RoleController {
     public void deleteRole(@PathVariable Long id) {
         Role role = roleMapper.selectById(id);
         if (role == null) {
-            throw new BusinessException("角色不存在");
+            throw new NotFoundException("角色不存在");
         }
         if (adminGuard.isAdminRole(role)) {
             throw new BusinessException("内置管理员角色不能删除");

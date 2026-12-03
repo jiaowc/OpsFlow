@@ -3,6 +3,7 @@ package com.opsflow.web.controller;
 import com.opsflow.common.util.RequiredFields;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.opsflow.api.dto.ClusterCheckRequest;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.ClusterCheckResultDTO;
 import com.opsflow.api.dto.ClusterDTO;
 import com.opsflow.dao.mapper.ClusterMapper;
@@ -68,7 +69,10 @@ public class ClusterController {
     @GetMapping("/{id}")
     public ClusterDTO getCluster(@PathVariable Long id) {
         Cluster cluster = clusterMapper.selectById(id);
-        return cluster == null ? null : toDto(cluster);
+        if (cluster == null) {
+            throw new NotFoundException("集群不存在");
+        }
+        return toDto(cluster);
     }
 
     @RequiresPermission("cluster:manage")
@@ -76,7 +80,7 @@ public class ClusterController {
     public ClusterDTO updateCluster(@PathVariable Long id, @RequestBody ClusterDTO request) {
         Cluster cluster = clusterMapper.selectById(id);
         if (cluster == null) {
-            return null;
+            throw new NotFoundException("集群不存在");
         }
 
         // 名称没带表示不改，带了空值拒绝

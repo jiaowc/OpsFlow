@@ -3,6 +3,7 @@ package com.opsflow.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.opsflow.api.dto.PipelineBoardViewDTO;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.dao.mapper.EnvMapper;
 import com.opsflow.dao.mapper.PipelineViewMapper;
 import com.opsflow.dao.mapper.PipelineViewRoleMapper;
@@ -108,7 +109,7 @@ public class PipelineViewServiceImpl implements PipelineViewService {
     public PipelineBoardViewDTO update(Long id, PipelineBoardViewDTO request) {
         PipelineView entity = pipelineViewMapper.selectById(id);
         if (entity == null) {
-            throw new BusinessException("视图不存在");
+            throw new NotFoundException("视图不存在");
         }
         validate(request, id);
         entity.setName(request.getName().trim());

@@ -7,6 +7,7 @@
  * 预加载脚本（node --require）用来制造故障：
  *   fixtures/fail-rm.js   删除浏览器临时目录时报 ENOTEMPTY（Chrome 子进程还在写文件时的真实报错）
  *   fixtures/fail-cdp.js  浏览器起来后，初始化时的一次 CDP 调用失败
+ *   fixtures/hang-close.js Chrome 关不掉（Browser.close 和 SIGTERM 都无效），只能强杀主进程
  * 子进程超过 LIMIT_MS 没退出就算失败（「卡住」），并整组强制结束，避免自测本身卡住。
  */
 const test = require('node:test');
@@ -18,7 +19,7 @@ const path = require('path');
 
 const FIXTURES = path.join(__dirname, 'fixtures');
 const SUITE = path.join(FIXTURES, 'minimal-suite.js');
-/** 正常 1 秒左右；修复后最坏情况（浏览器卡死后强杀 + 删除重试）约 10 秒 */
+/** 正常 1 秒左右；最坏情况（浏览器卡死后强杀 + 等子进程退出 + 删除重试）约 15 秒 */
 const LIMIT_MS = 30000;
 
 /** 运行最小 suite，返回 { code, timedOut, output, tmp } */
@@ -78,7 +79,7 @@ test('测试框架自测：收尾出问题时测试进程也会退出', async t 
         try {
             assert.ok(!r.timedOut, LIMIT_MS / 1000 + ' 秒内没有退出' + describe(r));
             assert.strictEqual(r.code, 0, '退出码应为 0' + describe(r));
-            assert.deepStrictEqual(leftoverProfiles(r.tmp), [], '浏览器临时目录没删掉');
+            assert.deepStrictEqual(leftoverProfiles(r.tmp), [], '浏览器临时目录没删掉' + describe(r));
             assert.strictEqual(leftoverProcesses(r.tmp), '', '还有 Chrome 进程没退出');
         } finally {
             cleanUp(r.tmp);
@@ -104,7 +105,20 @@ test('测试框架自测：收尾出问题时测试进程也会退出', async t 
             assert.notStrictEqual(r.code, 0, '浏览器没起来，测试应失败' + describe(r));
             assert.match(r.output, /Page\.selfTestNoSuchMethod/, '报错里应有失败的 CDP 调用' + describe(r));
             assert.strictEqual(leftoverProcesses(r.tmp), '', '已启动的 Chrome 没有被关掉');
-            assert.deepStrictEqual(leftoverProfiles(r.tmp), [], '浏览器临时目录没删掉');
+            assert.deepStrictEqual(leftoverProfiles(r.tmp), [], '浏览器临时目录没删掉' + describe(r));
+        } finally {
+            cleanUp(r.tmp);
+        }
+    });
+
+    await t.test('Chrome 关不掉：强杀后照样删掉临时目录、不留 Chrome 进程，进程退出', async () => {
+        // Linux 上主进程被强杀后，子进程还会往 profile 里写一会儿；删早了会留下目录（CI 上出现过）
+        const r = await runSuite('hang-close.js');
+        try {
+            assert.ok(!r.timedOut, '强杀浏览器后测试进程没有退出（' + LIMIT_MS / 1000 + ' 秒后被强制结束）' + describe(r));
+            assert.strictEqual(r.code, 0, '浏览器关不掉不应让测试失败' + describe(r));
+            assert.strictEqual(leftoverProcesses(r.tmp), '', '还有 Chrome 进程没退出');
+            assert.deepStrictEqual(leftoverProfiles(r.tmp), [], '浏览器临时目录没删掉' + describe(r));
         } finally {
             cleanUp(r.tmp);
         }

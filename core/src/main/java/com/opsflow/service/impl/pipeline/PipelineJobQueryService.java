@@ -9,7 +9,7 @@ import com.opsflow.api.dto.PipelineStageDTO;
 import com.opsflow.api.dto.PipelineStepDTO;
 import com.opsflow.api.dto.PipelineViewDTO;
 import com.opsflow.common.constant.BuildStatus;
-import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.BuildJobCreatorUtils;
 import com.opsflow.dao.mapper.*;
 import com.opsflow.dao.model.*;
@@ -202,7 +202,7 @@ public class PipelineJobQueryService {
     public PipelineViewDTO getStageView(Long anchorJobId, int page, int pageSize, Long focusJobId) {
         BuildJob anchor = buildJobMapper.selectById(anchorJobId);
         if (anchor == null) {
-            throw new BusinessException("流水线任务不存在");
+            throw new NotFoundException("流水线任务不存在");
         }
         support.assertJobEnvAccessible(anchor);
 
@@ -548,7 +548,7 @@ public class PipelineJobQueryService {
     public PipelineJobViewDTO getPipelineJob(Long buildJobId) {
         BuildJob buildJob = buildJobMapper.selectById(buildJobId);
         if (buildJob == null) {
-            throw new BusinessException("流水线任务不存在");
+            throw new NotFoundException("流水线任务不存在");
         }
         support.assertJobEnvAccessible(buildJob);
         BuildJob anchor = support.resolveAnchorJob(buildJob);

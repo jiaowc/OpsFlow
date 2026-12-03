@@ -8,6 +8,7 @@ import com.opsflow.api.dto.EnvDTO;
 import com.opsflow.api.dto.BuildNodeDTO;
 import com.opsflow.common.constant.BuildStatus;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.BuildJobCreatorUtils;
 import com.opsflow.common.util.JobNumberGenerator;
 import com.opsflow.dao.mapper.*;
@@ -161,13 +162,13 @@ public class BuildServiceImpl implements BuildService {
         
         buildJob.setPipelineTemplateId(pipeline.getId());
 
-        // 保存构建参数（JSON格式）
+        // 保存构建参数（JSON格式）；失败时不能丢掉参数按默认值构建，作为服务端错误（500）返回，不落库
         if (request.getBuildParameters() != null) {
             try {
                 String buildParametersJson = objectMapper.writeValueAsString(request.getBuildParameters());
                 buildJob.setBuildParameters(buildParametersJson);
             } catch (Exception e) {
-                log.error("序列化构建参数失败", e);
+                throw new IllegalStateException("构建参数序列化失败", e);
             }
         }
 
@@ -219,7 +220,7 @@ public class BuildServiceImpl implements BuildService {
     public BuildResponse getBuildStatus(Long jobId) {
         BuildJob buildJob = buildJobMapper.selectById(jobId);
         if (buildJob == null) {
-            throw new BusinessException("构建任务不存在");
+            throw new NotFoundException("构建任务不存在");
         }
         projectAccessService.assertCanViewService(buildJob.getServiceId());
         
@@ -256,7 +257,7 @@ public class BuildServiceImpl implements BuildService {
         projectAccessService.assertCanViewService(serviceId);
         com.opsflow.dao.model.Service service = serviceMapper.selectById(serviceId);
         if (service == null) {
-            throw new BusinessException("服务不存在");
+            throw new NotFoundException("服务不存在");
         }
         if (service.getGitRepo() == null || service.getGitRepo().trim().isEmpty()) {
             throw new BusinessException("服务未配置 Git 仓库地址，无法获取分支/Tag");

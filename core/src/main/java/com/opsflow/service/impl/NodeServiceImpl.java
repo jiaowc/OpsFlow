@@ -3,6 +3,7 @@ package com.opsflow.service.impl;
 import com.opsflow.api.dto.NodeEnvCheckItemDTO;
 import com.opsflow.api.dto.NodeEnvCheckResultDTO;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.dao.mapper.BuildNodeMapper;
 import com.opsflow.dao.model.BuildNode;
 import com.opsflow.integration.ssh.SshClient;
@@ -38,7 +39,7 @@ public class NodeServiceImpl implements NodeService {
     public NodeEnvCheckResultDTO checkEnvironment(Long nodeId) {
         BuildNode node = buildNodeMapper.selectById(nodeId);
         if (node == null) {
-            throw new BusinessException("节点不存在");
+            throw new NotFoundException("节点不存在");
         }
         if ("build".equals(node.getNodeType())) {
             return checkBuildEnvironment(node);

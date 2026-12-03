@@ -3,6 +3,7 @@ package com.opsflow.service.impl;
 import com.opsflow.api.dto.ClusterCheckItemDTO;
 import com.opsflow.api.dto.ClusterCheckResultDTO;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.dao.mapper.BuildNodeMapper;
 import com.opsflow.dao.mapper.ClusterMapper;
 import com.opsflow.dao.model.BuildNode;
@@ -37,7 +38,7 @@ public class ClusterConnectivityServiceImpl implements ClusterConnectivityServic
     public ClusterCheckResultDTO check(Long clusterId, Long proxyNodeId) {
         Cluster cluster = clusterMapper.selectById(clusterId);
         if (cluster == null) {
-            throw new BusinessException("集群不存在");
+            throw new NotFoundException("集群不存在");
         }
 
         ClusterCheckResultDTO result = new ClusterCheckResultDTO();

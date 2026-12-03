@@ -12,6 +12,7 @@ import com.unboundid.util.ssl.SSLUtil;
 import com.unboundid.util.ssl.TrustAllTrustManager;
 
 import java.io.File;
+import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -25,6 +26,8 @@ import java.util.logging.LogRecord;
 /**
  * 测试用内嵌 LDAP 服务器（UnboundID，仅 test 作用域）。
  * <p>三个监听：明文 ldap（支持 StartTLS）、ldaps；证书是测试时用 keytool 现场生成的自签证书，用完删除。
+ * <p>只监听 127.0.0.1，URL 也写 127.0.0.1：监听通配地址时，macOS 上别的进程还能单独绑上 127.0.0.1:同一端口，
+ * 把测试的连接接走（见 EmbeddedLdapListenTest）。
  * <p>目录内容：
  * <pre>
  * dc=example,dc=com
@@ -69,8 +72,8 @@ final class EmbeddedLdap implements AutoCloseable {
         cfg.setSchema(null);
         cfg.setAuthenticationRequiredOperationTypes(EnumSet.of(OperationType.SEARCH, OperationType.COMPARE));
         cfg.setListenerConfigs(
-                InMemoryListenerConfig.createLDAPConfig("ldap", null, 0, serverSsl.createSSLSocketFactory()),
-                InMemoryListenerConfig.createLDAPSConfig("ldaps", null, 0,
+                InMemoryListenerConfig.createLDAPConfig("ldap", InetAddress.getLoopbackAddress(), 0, serverSsl.createSSLSocketFactory()),
+                InMemoryListenerConfig.createLDAPSConfig("ldaps", InetAddress.getLoopbackAddress(), 0,
                         serverSsl.createSSLServerSocketFactory(), clientSsl.createSSLSocketFactory()));
         cfg.setAccessLogHandler(new Handler() {
             @Override
@@ -128,11 +131,11 @@ final class EmbeddedLdap implements AutoCloseable {
     }
 
     String ldapUrl() {
-        return "ldap://localhost:" + ldapPort();
+        return "ldap://127.0.0.1:" + ldapPort();
     }
 
     String ldapsUrl() {
-        return "ldaps://localhost:" + ldapsPort();
+        return "ldaps://127.0.0.1:" + ldapsPort();
     }
 
     /** 可用的基础配置：明文 ldap、绑定账号 reader、搜索 ou=people */

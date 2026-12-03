@@ -1,6 +1,7 @@
 package com.opsflow.web.controller;
 
 import com.opsflow.dao.mapper.BuildNodeMapper;
+import com.opsflow.dao.mapper.ClusterMapper;
 import com.opsflow.dao.mapper.ComponentMapper;
 import com.opsflow.dao.mapper.EnvMapper;
 import com.opsflow.dao.mapper.PermissionMapper;
@@ -31,6 +32,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -94,6 +96,8 @@ class GetDetailNotFoundTest {
 
     static Stream<Arguments> sameKindEndpoints() {
         return Stream.of(
+                Arguments.of("/api/cluster/99999999", "集群不存在",
+                        (Supplier<Object>) () -> withNullMapper(new ClusterController(), "clusterMapper", ClusterMapper.class)),
                 Arguments.of("/api/component/99999999", "组件不存在",
                         (Supplier<Object>) () -> withNullMapper(new ComponentController(), "componentMapper", ComponentMapper.class)),
                 Arguments.of("/api/credential/99999999", "钥匙不存在",
@@ -120,6 +124,33 @@ class GetDetailNotFoundTest {
     @MethodSource("sameKindEndpoints")
     void sameKindDetailNotFoundIs404Json(String path, String message, Supplier<Object> controller) throws Exception {
         mvc(controller.get()).perform(get(path))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error").value("资源不存在"))
+                .andExpect(jsonPath("$.message").value(message));
+    }
+
+    /** 修改接口：记录不存在时同样返回 404，不再返回 200 空正文 */
+    static Stream<Arguments> updateEndpoints() {
+        return Stream.of(
+                Arguments.of("/api/cluster/99999999", "集群不存在",
+                        (Supplier<Object>) () -> withNullMapper(new ClusterController(), "clusterMapper", ClusterMapper.class)),
+                Arguments.of("/api/component/99999999", "组件不存在",
+                        (Supplier<Object>) () -> withNullMapper(new ComponentController(), "componentMapper", ComponentMapper.class)),
+                Arguments.of("/api/env/99999999", "环境不存在",
+                        (Supplier<Object>) () -> withNullMapper(new EnvController(), "envMapper", EnvMapper.class)),
+                Arguments.of("/api/node/99999999", "节点不存在",
+                        (Supplier<Object>) () -> withNullMapper(new NodeController(), "buildNodeMapper", BuildNodeMapper.class)),
+                Arguments.of("/api/pipeline/99999999", "流水线模版不存在",
+                        (Supplier<Object>) () -> withNullMapper(new PipelineController(), "pipelineMapper", PipelineMapper.class)),
+                Arguments.of("/api/service/99999999", "服务不存在",
+                        (Supplier<Object>) () -> withNullMapper(new ServiceController(), "serviceMapper", ServiceMapper.class)));
+    }
+
+    @ParameterizedTest(name = "PUT {0}")
+    @MethodSource("updateEndpoints")
+    void updateNotFoundIs404Json(String path, String message, Supplier<Object> controller) throws Exception {
+        mvc(controller.get()).perform(put(path).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.error").value("资源不存在"))

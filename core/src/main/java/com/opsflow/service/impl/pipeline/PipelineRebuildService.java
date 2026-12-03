@@ -5,6 +5,7 @@ import com.opsflow.api.dto.BuildResponse;
 import com.opsflow.common.constant.BuildStatus;
 import com.opsflow.common.constant.PipelineTypes;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.BuildJobCreatorUtils;
 import com.opsflow.common.util.JobNumberGenerator;
 import com.opsflow.dao.mapper.*;
@@ -71,7 +72,7 @@ public class PipelineRebuildService {
     public BuildResponse rebuildPipelineJob(Long jobId) {
         BuildJob ref = buildJobMapper.selectById(jobId);
         if (ref == null) {
-            throw new BusinessException("流水线任务不存在");
+            throw new NotFoundException("流水线任务不存在");
         }
         support.assertJobEnvAccessible(ref);
         if (ref.getDeployTaskId() != null) {

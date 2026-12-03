@@ -108,7 +108,7 @@ public class PermissionController {
     public PermissionDTO updatePermission(@PathVariable Long id, @RequestBody PermissionDTO request) {
         Permission permission = permissionMapper.selectById(id);
         if (permission == null) {
-            throw new BusinessException("权限不存在");
+            throw new NotFoundException("权限不存在");
         }
         // 名称、代码没带表示不改，带了空值拒绝
         request.setName(RequiredFields.optionalText(request.getName(), "权限名称"));
@@ -150,7 +150,7 @@ public class PermissionController {
     public void deletePermission(@PathVariable Long id) {
         Permission permission = permissionMapper.selectById(id);
         if (permission == null) {
-            throw new BusinessException("权限不存在");
+            throw new NotFoundException("权限不存在");
         }
         
         // 检查是否有子权限
