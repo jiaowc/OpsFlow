@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opsflow.api.dto.PipelineStepDefDTO;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.RequiredFields;
 import com.opsflow.dao.mapper.PipelineStepDefMapper;
 import com.opsflow.dao.model.PipelineStepDef;
@@ -66,7 +67,7 @@ public class PipelineStepDefServiceImpl implements PipelineStepDefService {
     public PipelineStepDefDTO update(Long id, PipelineStepDefDTO request) {
         PipelineStepDef entity = pipelineStepDefMapper.selectById(id);
         if (entity == null) {
-            throw new BusinessException("步骤不存在");
+            throw new NotFoundException("步骤不存在");
         }
         validate(request);
         BeanUtils.copyProperties(request, entity, "id", "createTime", "contentConfig");

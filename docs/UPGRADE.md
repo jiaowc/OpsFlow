@@ -2,6 +2,35 @@
 
 升级步骤见 [部署文档「升级」](deployment/DEPLOYMENT.md#升级)：备份数据库和 `./data` → 换新版本 → 启动时自动迁移。本文只列**行为和接口的变化**。
 
+## 1.1.11（2026-12-03）
+
+**没有数据库迁移**（仍是 V8）；升级只换镜像，回退可以直接换回 1.1.10 镜像。
+
+> **升级前必看：**
+> - **修改接口和集群详情查不到时改为返回 404**：`PUT /api/cluster/{id}`、`/api/component/{id}`、`/api/env/{id}`、`/api/node/{id}`、`/api/pipeline/{id}`、`/api/service/{id}` 和 `GET /api/cluster/{id}` 记录不存在时，以前返回 200 和空正文，现在返回 404 和 JSON（如 `{"error":"资源不存在","message":"集群不存在"}`）。用「200 且正文为空」判断记录不存在的脚本要改成判断 404。
+> - **按路径里的 ID 操作的资源不存在时，由 400 改为 404**：用户、角色、权限、节点、项目、流水线任务等接口（清单见下面「按 ID 操作的资源不存在时返回 404」），以前返回 400 `{"error":"业务错误","message":"xx不存在"}`，现在返回 404 `{"error":"资源不存在","message":"xx不存在"}`，`message` 不变。按 400 判断「不存在」的脚本要改成判断 404；请求体里引用的其他资源不存在（如发起构建时 `serviceId` 不存在）仍是 400。
+
+- **修改接口和集群详情查不到时返回 404**：
+  - 1.1.10 只改了 11 个 `GET /{id}`；上面 6 个 `PUT /{id}` 和漏掉的 `GET /api/cluster/{id}` 记录不存在时仍返回 200 空正文，界面拿到后提示「Unexpected end of JSON input」。现在返回 404，`message` 为「集群不存在」「组件不存在」「环境不存在」「节点不存在」「流水线模版不存在」「服务不存在」。
+  - 查得到时不变。日志多一行 WARN「资源不存在: …」。没有数据库迁移，回退换回旧镜像即可。
+
+- **按 ID 操作的资源不存在时返回 404**：
+  - 要操作的那条记录由路径里的 ID 定位、而它不存在时，状态码由 400 改为 404，`error` 由「业务错误」改为「资源不存在」，`message` 不变。日志类别相应由「业务错误」变为「资源不存在」。涉及：
+    - `GET` / `PUT` / `DELETE /api/user/{id}`（`GET` 是 1.1.10 漏掉的详情接口）、`POST /api/user/{id}/two-factor/reset`；
+    - `PUT` / `DELETE /api/role/{id}`、`PUT` / `DELETE /api/permission/{id}`；
+    - `POST /api/node/{id}/reset-host-key`、`POST /api/node/{id}/check-env`、`DELETE /api/node/{id}`；
+    - `PUT` / `DELETE /api/project/{id}`、`GET` / `POST /api/project/{id}/members`、`DELETE /api/project/{id}/members/{userId}`；
+    - `POST /api/pipeline/{id}/clone`、`POST /api/cluster/{id}/test`；
+    - `PUT /api/pipeline-template/{id}`、`PUT /api/pipeline-step-def/{id}`、`PUT /api/credential/{id}`、`PUT /api/pipeline-view/{id}`；
+    - `GET /api/build/{jobId}`、`GET /api/build/service/{serviceId}/branches`；
+    - `/api/pipeline-run/{jobId}` 的 `GET` / `PUT` / `DELETE`，以及其下 `stage-view`、`stages`、`stage/{stageId}/log`、`status`、`rollback-candidates`、`rollback`、`build`、`webhook`、`instances` 等子接口。
+  - 不变：请求体或查询参数里引用的其他资源不存在（如创建或修改环境时 `clusterId` 不存在、发起构建时 `serviceId` / `envId` 不存在、回滚时选的历史版本不存在）仍返回 400；查不到时返回 `false` 的删除接口（集群、钥匙、环境、服务、组件等）不变。
+  - 界面只按返回是否成功判断，行为不变。没有数据库迁移，回退换回旧镜像即可。
+
+- **Git Webhook 拒绝请求时记日志**：`POST /api/webhook/git` 以前返回 403（没配 `opsflow.webhook.secret`）、401（校验失败）、400（请求体不是合法 JSON、识别不出仓库地址）时不记任何日志，现在各记一行 WARN，格式和其他 4xx 一致，例如 `Webhook 拒绝: 校验失败，收到的头 X-Gitlab-Token，来源 10.0.0.5（POST /api/webhook/git）`。只记收到了哪个签名头，不记它的值和请求体。忽略的推送（非分支推送、分支删除）记 DEBUG。状态码和返回内容不变。
+
+- **发起构建时构建参数写不成 JSON 改为报错**：`POST /api/build/start` 把构建参数（环境、副本数、资源限额等）写成 JSON 失败时，以前只记一行 ERROR、丢掉这些参数按默认值继续构建并返回 200；现在返回 500（服务器错误），不创建构建记录、不启动构建。正常数据下不会出现，只影响服务端出故障时的行为。
+
 ## 1.1.10（2026-12-03）
 
 **没有数据库迁移**（仍是 V8）；升级只换镜像，回退可以直接换回 1.1.9 镜像。

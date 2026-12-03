@@ -8,6 +8,7 @@ import com.opsflow.api.dto.RollbackRequest;
 import com.opsflow.common.constant.BuildStatus;
 import com.opsflow.common.constant.PipelineTypes;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.BuildJobCreatorUtils;
 import com.opsflow.common.util.JobNumberGenerator;
 import com.opsflow.dao.mapper.*;
@@ -57,7 +58,7 @@ public class PipelineRollbackService {
     public List<RollbackCandidateDTO> listRollbackCandidates(Long jobId) {
         BuildJob ref = buildJobMapper.selectById(jobId);
         if (ref == null) {
-            throw new BusinessException("流水线任务不存在");
+            throw new NotFoundException("流水线任务不存在");
         }
         BuildJob latest = support.resolveLatestJobInGroup(support.resolveAnchorJob(ref));
         List<BuildJob> successJobs = listSuccessfulJobsWithImage(latest.getServiceId(), latest.getEnvId());
@@ -100,7 +101,7 @@ public class PipelineRollbackService {
         }
         BuildJob ref = buildJobMapper.selectById(jobId);
         if (ref == null) {
-            throw new BusinessException("流水线任务不存在");
+            throw new NotFoundException("流水线任务不存在");
         }
         support.assertJobEnvAccessible(ref);
         projectAccessService.assertCanOperateService(ref.getServiceId());

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.opsflow.api.dto.PipelineTemplateDTO;
 import com.opsflow.api.dto.TemplateVariableCheckDTO;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.integration.pipeline.PipelineTemplateVariableChecker;
 import com.opsflow.dao.mapper.PipelineTemplateMapper;
 import com.opsflow.dao.model.PipelineTemplate;
@@ -64,7 +65,7 @@ public class PipelineTemplateServiceImpl implements PipelineTemplateService {
     public PipelineTemplateDTO update(Long id, PipelineTemplateDTO request) {
         PipelineTemplate entity = pipelineTemplateMapper.selectById(id);
         if (entity == null) {
-            throw new BusinessException("模版不存在");
+            throw new NotFoundException("模版不存在");
         }
         // 类型不能改，按库里的类型校验（以前按请求里的类型校验，请求不带类型或带错类型时会误判）
         if (entity.getType() != null && !entity.getType().trim().isEmpty()) {

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opsflow.common.util.GitRepoKey;
 import com.opsflow.service.PipelineRunService;
 import com.opsflow.web.audit.AuditLogInterceptor;
+import com.opsflow.web.exception.ClientErrorLog;
 import com.opsflow.web.security.RequiresPermission;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +37,13 @@ public class GitWebhookController {
     @Autowired
     private PipelineRunService pipelineRunService;
 
+    /** 拒绝请求时日志的类别 */
+    private static final String REJECT_CATEGORY = "Webhook 拒绝";
+    /** verify 认的签名头，校验失败时日志只记出现了哪几个 */
+    private static final String[] AUTH_HEADERS = {"X-Gitlab-Token", "X-Gitee-Token", "X-Hub-Signature-256"};
+    /** 日志里请求方可控字段的最大长度 */
+    private static final int LOG_VALUE_MAX = 64;
+
     @Value("${opsflow.webhook.secret:}")
     private String secret;
 
@@ -45,9 +53,12 @@ public class GitWebhookController {
     public ResponseEntity<Map<String, Object>> onGitPush(@RequestBody(required = false) String body,
                                                          HttpServletRequest request) {
         if (secret == null || secret.trim().isEmpty()) {
+            ClientErrorLog.warn(log, request, REJECT_CATEGORY, "未配置 opsflow.webhook.secret", null);
             return reply(HttpStatus.FORBIDDEN, false, "Webhook 未启用：未配置 opsflow.webhook.secret");
         }
         if (!verify(request, body == null ? "" : body)) {
+            ClientErrorLog.warn(log, request, REJECT_CATEGORY,
+                    "校验失败，" + describeAuthHeaders(request) + "，来源 " + request.getRemoteAddr(), null);
             return reply(HttpStatus.UNAUTHORIZED, false, "Webhook 校验失败");
         }
 
@@ -61,20 +72,24 @@ public class GitWebhookController {
         try {
             payload = objectMapper.readTree(body == null ? "{}" : body);
         } catch (Exception e) {
+            ClientErrorLog.warn(log, request, REJECT_CATEGORY, "请求体不是合法 JSON，事件 " + printable(event), null);
             return reply(HttpStatus.BAD_REQUEST, false, "请求体不是合法 JSON");
         }
 
         String ref = text(payload, "ref");
         if (ref == null || !ref.startsWith(BRANCH_REF_PREFIX)) {
+            log.debug("Webhook 忽略：非分支推送事件，事件 {}，ref {}", printable(event), printable(ref));
             return reply(HttpStatus.OK, true, "忽略：非分支推送事件");
         }
         if (ZERO_SHA.equals(text(payload, "after")) || payload.path("deleted").asBoolean(false)) {
+            log.debug("Webhook 忽略：分支删除，ref {}", printable(ref));
             return reply(HttpStatus.OK, true, "忽略：分支删除");
         }
         String branch = ref.substring(BRANCH_REF_PREFIX.length());
 
         Set<String> repoKeys = extractRepoKeys(payload);
         if (repoKeys.isEmpty()) {
+            ClientErrorLog.warn(log, request, REJECT_CATEGORY, "无法从请求中识别仓库地址，事件 " + printable(event), null);
             return reply(HttpStatus.BAD_REQUEST, false, "无法从请求中识别仓库地址");
         }
         String pusher = firstNonBlank(text(payload, "user_username"), text(payload, "user_name"),
@@ -98,6 +113,26 @@ public class GitWebhookController {
         result.put("enabled", secret != null && !secret.trim().isEmpty());
         result.put("path", "/api/webhook/git");
         return result;
+    }
+
+    /** 校验失败时说明收到了哪些签名头：只记头名，不记值 */
+    private static String describeAuthHeaders(HttpServletRequest request) {
+        List<String> present = new ArrayList<>();
+        for (String name : AUTH_HEADERS) {
+            if (request.getHeader(name) != null) {
+                present.add(name);
+            }
+        }
+        return present.isEmpty() ? "没有签名头" : "收到的头 " + String.join(" / ", present);
+    }
+
+    /** 请求方可控的值写日志前去掉控制字符并截断，避免伪造日志行 */
+    private static String printable(String value) {
+        if (value == null || value.isEmpty()) {
+            return "-";
+        }
+        String cleaned = value.replaceAll("\\p{Cntrl}", "?");
+        return cleaned.length() > LOG_VALUE_MAX ? cleaned.substring(0, LOG_VALUE_MAX) + "…" : cleaned;
     }
 
     private boolean verify(HttpServletRequest request, String body) {

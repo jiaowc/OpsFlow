@@ -143,14 +143,14 @@ public class PipelineController {
      *
      * @param id 模版 ID
      * @param request 待更新字段
-     * @return 更新后的模版详情；不存在时返回 {@code null}
+     * @return 更新后的模版详情；不存在时抛 {@link NotFoundException}（404）
      */
     @RequiresPermission("pipeline_config:manage")
     @PutMapping("/{id}")
     public PipelineDTO updatePipeline(@PathVariable Long id, @RequestBody PipelineDTO request) {
         Pipeline pipeline = pipelineMapper.selectById(id);
         if (pipeline == null) {
-            return null;
+            throw new NotFoundException("流水线模版不存在");
         }
 
         String pipelineType = request.getPipelineType() != null
@@ -228,7 +228,7 @@ public class PipelineController {
                                      @RequestBody(required = false) PipelineDTO request) {
         Pipeline source = pipelineMapper.selectById(id);
         if (source == null) {
-            throw new BusinessException("流水线模版不存在");
+            throw new NotFoundException("流水线模版不存在");
         }
 
         String newName = request != null && StringUtils.hasText(request.getName())

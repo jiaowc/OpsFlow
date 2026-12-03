@@ -123,7 +123,7 @@ public class ServiceController {
     public ServiceDTO updateService(@PathVariable Long id, @RequestBody ServiceDTO request) {
         Service service = serviceMapper.selectById(id);
         if (service == null) {
-            return null;
+            throw new NotFoundException("服务不存在");
         }
         projectAccessService.assertCanOperateService(id);
         if (request.getProjectId() != null && !request.getProjectId().equals(service.getProjectId())) {

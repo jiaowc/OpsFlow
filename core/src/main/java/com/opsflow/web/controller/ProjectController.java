@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.dao.mapper.ProjectMapper;
 import com.opsflow.dao.mapper.ProjectMemberMapper;
 import com.opsflow.dao.mapper.ServiceMapper;
@@ -272,7 +273,7 @@ public class ProjectController {
     private Project requireProject(Long id) {
         Project project = id != null ? projectMapper.selectById(id) : null;
         if (project == null) {
-            throw new BusinessException("项目不存在");
+            throw new NotFoundException("项目不存在");
         }
         return project;
     }
