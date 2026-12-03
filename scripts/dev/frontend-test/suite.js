@@ -61,8 +61,12 @@ function suite(name, fixture, define) {
                 });
             }
         } finally {
-            if (browser) await browser.close();
-            await server.close();
+            try {
+                if (browser) await browser.close();
+            } finally {
+                // 关浏览器出了任何问题也要关静态服务，否则它一直监听，测试进程不会退出
+                await server.close();
+            }
         }
     });
 }

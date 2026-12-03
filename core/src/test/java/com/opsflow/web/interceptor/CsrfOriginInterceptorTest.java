@@ -5,10 +5,12 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -75,6 +77,10 @@ class CsrfOriginInterceptorTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
         assertFalse(interceptor(true).preHandle(request("DELETE", "https://evil.example.net"), response, new Object()));
         assertEquals(403, response.getStatus());
+        // 正文逐字节固定（改用公共方法写 JSON 前后必须一致）
+        assertEquals("application/json;charset=UTF-8", response.getContentType());
+        assertArrayEquals("{\"error\":\"请求来源与当前站点不一致，已拒绝\",\"message\":\"请求来源与当前站点不一致，已拒绝\"}"
+                .getBytes(StandardCharsets.UTF_8), response.getContentAsByteArray());
     }
 
     @Test

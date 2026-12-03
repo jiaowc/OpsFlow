@@ -7,7 +7,7 @@
  *   node scripts/dev/run-frontend-tests.js --headed                  显示浏览器窗口（调试用）
  *   node scripts/dev/run-frontend-tests.js <测试文件>...             只跑指定的文件
  *
- * 测试文件：core/src/test/js/ 和各扩展模块 src/test/js/ 下的 *.test.js（fixtures/ 目录除外）。
+ * 测试文件：core/src/test/js/、各扩展模块 src/test/js/ 和测试框架自测 frontend-test/test/ 下的 *.test.js（fixtures/ 目录除外）。
  * 写法见 frontend-test/suite.js。需要 Node 20 及以上和本机的 Chrome / Chromium（CHROME_BIN 可指定）。
  *
  * 退出码：0 全部通过（标了 todo 的已知问题不算失败）；1 有用例失败；2 环境问题（Node 版本过低、找不到浏览器、没有测试文件）。
@@ -64,7 +64,9 @@ function collect(dir) {
 }
 
 const roots = [{ label: 'core', dir: path.join(repoRoot, 'core', TEST_DIR) }]
-    .concat(modules.map(m => ({ label: moduleLabel(repoRoot, m), dir: path.join(m.dir, TEST_DIR) })));
+    .concat(modules.map(m => ({ label: moduleLabel(repoRoot, m), dir: path.join(m.dir, TEST_DIR) })))
+    // 测试框架自己的测试（收尾出问题时进程也要退出等），和页面测试一起跑
+    .concat([{ label: '测试框架', dir: path.join(__dirname, 'frontend-test', 'test') }]);
 const files = explicitFiles.length ? explicitFiles : roots.flatMap(r => collect(r.dir));
 if (!files.length) {
     fail('没有找到测试文件（' + roots.map(r => path.relative(repoRoot, r.dir) || r.dir).join('、') + '）');

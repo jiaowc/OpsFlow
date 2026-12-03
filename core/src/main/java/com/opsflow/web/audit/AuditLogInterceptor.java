@@ -31,6 +31,8 @@ public class AuditLogInterceptor implements HandlerInterceptor {
     public static final String ATTR_ERROR_MESSAGE = AuditLogInterceptor.class.getName() + ".error";
     /** 无登录态的接口（如 Webhook）可自行指定操作人 */
     public static final String ATTR_OPERATOR = AuditLogInterceptor.class.getName() + ".operator";
+    /** 业务代码给本次审计加的备注（如「【发起人自审】」），写在请求摘要最前面；不加则摘要不变 */
+    public static final String ATTR_REMARK = AuditLogInterceptor.class.getName() + ".remark";
 
     private static final String ATTR_START = AuditLogInterceptor.class.getName() + ".start";
     private static final String ATTR_USER = AuditLogInterceptor.class.getName() + ".user";
@@ -85,7 +87,8 @@ public class AuditLogInterceptor implements HandlerInterceptor {
         log.setHttpMethod(method);
         log.setPath(truncate(path, 255));
         log.setTargetId(resolveTargetId(request));
-        log.setRequestSummary(AuditActionResolver.hideBody(path) ? null : summarize(body, path.startsWith(AUTH_PREFIX)));
+        String summary = AuditActionResolver.hideBody(path) ? null : summarize(body, path.startsWith(AUTH_PREFIX));
+        log.setRequestSummary(withRemark(request.getAttribute(ATTR_REMARK), summary));
         boolean success = ex == null && status < 400
                 && !Boolean.TRUE.equals(request.getAttribute(AuditResponseBodyAdvice.ATTR_FAILED));
         log.setSuccess(success ? 1 : 0);
@@ -159,6 +162,15 @@ public class AuditLogInterceptor implements HandlerInterceptor {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** 有备注时放在摘要前面（中间空一格），整体仍按摘要长度上限截断 */
+    private static String withRemark(Object remark, String summary) {
+        if (remark == null || !StringUtils.hasText(String.valueOf(remark))) {
+            return summary;
+        }
+        String text = String.valueOf(remark).trim();
+        return truncate(summary == null ? text : text + " " + summary, SUMMARY_MAX);
     }
 
     private void mask(JsonNode node, boolean authPath) {

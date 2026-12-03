@@ -1,5 +1,6 @@
 package com.opsflow.service.impl.pipeline;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opsflow.dao.mapper.BuildJobMapper;
 import com.opsflow.dao.mapper.PipelineMapper;
@@ -9,14 +10,17 @@ import com.opsflow.support.MockInjector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -150,5 +154,15 @@ class PipelineRebuildParamsTest {
         Map<String, String> params = insertedParams();
         assertEquals("dev", params.get("k8sNamespace"));
         assertTrue(params.containsKey("creatorUsername"));
+    }
+
+    /** 序列化失败时不能把带 rollback=true 的原参数原样返回（会以回滚模式重建、跳过 CI），要报错 */
+    @Test
+    void serializeFailureDoesNotKeepRollbackFlag() throws Exception {
+        ObjectMapper broken = mock(ObjectMapper.class);
+        when(broken.writeValueAsString(any())).thenThrow(new JsonProcessingException("boom") { });
+        ReflectionTestUtils.setField(rebuild, "objectMapper", broken);
+
+        assertThrows(IllegalStateException.class, () -> rebuild.copyParamsForFullRebuild(rollbackParams(), false));
     }
 }

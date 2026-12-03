@@ -1,7 +1,9 @@
 package com.opsflow.web.interceptor;
 
+import com.opsflow.web.exception.ErrorResponses;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -54,10 +56,8 @@ public class CsrfOriginInterceptor implements HandlerInterceptor {
         }
         log.warn("拒绝跨站写请求: {} {} 来源={} Host={}", request.getMethod(), request.getRequestURI(),
                 source, request.getHeader("Host"));
-        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-        response.setContentType("application/json;charset=UTF-8");
         String message = "请求来源与当前站点不一致，已拒绝";
-        response.getWriter().write("{\"error\":\"" + message + "\",\"message\":\"" + message + "\"}");
+        ErrorResponses.writeJson(response, HttpStatus.FORBIDDEN, message, message, null);
         return false;
     }
 

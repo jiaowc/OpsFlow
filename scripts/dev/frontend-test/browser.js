@@ -46,6 +46,16 @@ function chromeVersion(bin) {
 }
 
 const DEFAULT_TIMEOUT = 5000;
+/** 关浏览器时等主进程退出的上限，超过就强制结束 */
+const EXIT_TIMEOUT = 5000;
+
+/** 超时用的等待（配合 Promise.race）：计时器 unref，竞争结束后不会拖住进程退出 */
+function delay(ms, value) {
+    return new Promise(resolve => setTimeout(() => resolve(value), ms).unref());
+}
+
+/** 测试默认的浏览器语言，OPSFLOW_FRONTEND_TEST_LANG 可改 */
+const DEFAULT_LANG = 'zh-CN';
 
 async function launch() {
     const bin = findChrome();
@@ -62,6 +72,11 @@ async function launch() {
         '--user-data-dir=' + userDataDir
     ];
     if (process.env.OPSFLOW_FRONTEND_TEST_HEADED !== '1') args.unshift('--headless=new');
+    // 浏览器语言（navigator.language）：页面没存过语言时按它选中英文，测试按中文文案断言，所以默认固定为中文，
+    // 不跟随系统（CI 的 Chrome 是英文）。Linux 上 --lang 决定界面语言；macOS 上 --lang 不生效，
+    // navigator.language 由 --accept-lang 决定，两个都传
+    const lang = process.env.OPSFLOW_FRONTEND_TEST_LANG || DEFAULT_LANG;
+    args.push('--lang=' + lang, '--accept-lang=' + lang);
     // 容器里以 root 运行时 Chrome 的沙箱起不来
     if (typeof process.getuid === 'function' && process.getuid() === 0) args.push('--no-sandbox');
     args.push('about:blank');
@@ -104,16 +119,23 @@ async function launch() {
         proc.stdio[3].write(JSON.stringify({ id, method, params: params || {}, sessionId }) + '\0');
     });
 
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
-    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    let sessionId;
     const call = (method, params) => send(method, params, sessionId);
     const pageEvent = (name, fn) => {
         const listener = m => { if (m.sessionId === sessionId && m.method === name) fn(m.params); };
         listeners.add(listener);
         return () => listeners.delete(listener);
     };
-    await call('Page.enable');
-    await call('Runtime.enable');
+    try {
+        const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+        ({ sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }));
+        await call('Page.enable');
+        await call('Runtime.enable');
+    } catch (error) {
+        // 浏览器已经起来了：先关掉它、删掉临时目录再报错，否则 Chrome 进程（连着管道）会让 node 一直不退出
+        await close();
+        throw error;
+    }
 
     // 页面里的未捕获异常和 console.error，失败时附在报错里
     let pageErrors = [];
@@ -192,15 +214,26 @@ async function launch() {
         errors: () => pageErrors.slice()
     };
 
+    /** 关浏览器并删临时目录；不会抛异常（收尾出问题不能让测试失败或卡住） */
     async function close() {
         try {
-            await Promise.race([send('Browser.close'), new Promise(r => setTimeout(r, 2000))]);
+            await Promise.race([send('Browser.close'), delay(2000)]);
         } catch (e) {
             // 浏览器已退出
         }
-        if (proc.exitCode === null) proc.kill();
-        await Promise.race([exited, new Promise(r => setTimeout(r, 2000))]);
-        fs.rmSync(userDataDir, { recursive: true, force: true });
+        if (proc.exitCode === null && proc.signalCode === null) proc.kill();
+        if (!await Promise.race([exited.then(() => true), delay(EXIT_TIMEOUT, false)])) {
+            proc.kill('SIGKILL');
+            await Promise.race([exited, delay(2000)]);
+        }
+        try {
+            // 主进程退出后，Chrome 的子进程（网络服务等）可能还在往目录里写最后几个文件，
+            // 删到一半撞上就是 ENOTEMPTY：可重试的错误重试几次
+            fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        } catch (e) {
+            // 只是临时目录没删干净，不影响测试结论
+            console.warn('[frontend-test] 删除浏览器临时目录失败（不影响测试结果）：' + userDataDir + '：' + e.message);
+        }
     }
 
     return { page, close, bin };

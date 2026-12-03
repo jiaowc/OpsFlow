@@ -165,7 +165,8 @@ public class CredentialServiceImpl implements CredentialService {
             try {
                 credential.setConfigData(objectMapper.writeValueAsString(merged));
             } catch (Exception e) {
-                throw new BusinessException("凭证配置格式错误");
+                // 合并后的配置由服务端组装，写成 JSON 失败属于服务端故障（500），不是调用方的错
+                throw new IllegalStateException("保存钥匙配置失败：服务端序列化出错", e);
             }
         } else if (isCreate) {
             throw new BusinessException("凭证配置不能为空");

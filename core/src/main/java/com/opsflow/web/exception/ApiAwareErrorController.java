@@ -1,6 +1,7 @@
 package com.opsflow.web.exception;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.opsflow.web.assets.StaticAssetVersions;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.web.ErrorProperties;
@@ -39,7 +40,8 @@ import java.util.stream.Collectors;
  *   <li>接口路径（{@code /api/**}）不论请求头 Accept 是什么都返回 JSON（{@link ApiErrorAttributes} 的字段），
  *       浏览器直接打开接口地址出错时也是 JSON；</li>
  *   <li>其他路径的浏览器请求返回中文错误页（模板 {@value #TEMPLATE}，按 404 / 其他 4xx / 5xx 区分，
- *       带「返回工作台」），不再是英文的 Whitelabel 页。页面不回显请求路径和异常原文，不显示品牌。</li>
+ *       带「返回工作台」），不再是英文的 Whitelabel 页。页面不回显请求路径和异常原文，不显示品牌。
+ *       模板引用的样式和脚本经 {@link StaticAssetVersions#rewriteHtml} 加上 {@code ?v=}，和主页面共用同一份长期缓存。</li>
  * </ul>
  * {@code server.error.*} 配置仍经父类生效。
  */
@@ -53,19 +55,23 @@ public class ApiAwareErrorController extends BasicErrorController {
     private static final String API_PREFIX = "/api/";
 
     private final ObjectMapper objectMapper;
+    private final StaticAssetVersions assetVersions;
     private volatile String template;
 
     @Autowired
     public ApiAwareErrorController(ErrorAttributes errorAttributes, ServerProperties serverProperties,
-                                   ObjectProvider<ErrorViewResolver> errorViewResolvers, ObjectMapper objectMapper) {
+                                   ObjectProvider<ErrorViewResolver> errorViewResolvers, ObjectMapper objectMapper,
+                                   StaticAssetVersions assetVersions) {
         this(errorAttributes, serverProperties.getError(),
-                errorViewResolvers.orderedStream().collect(Collectors.toList()), objectMapper);
+                errorViewResolvers.orderedStream().collect(Collectors.toList()), objectMapper, assetVersions);
     }
 
     ApiAwareErrorController(ErrorAttributes errorAttributes, ErrorProperties errorProperties,
-                            List<ErrorViewResolver> errorViewResolvers, ObjectMapper objectMapper) {
+                            List<ErrorViewResolver> errorViewResolvers, ObjectMapper objectMapper,
+                            StaticAssetVersions assetVersions) {
         super(errorAttributes, errorProperties, errorViewResolvers);
         this.objectMapper = objectMapper;
+        this.assetVersions = assetVersions;
     }
 
     /** JSON 分支：预设 application/json，Accept 为 xml、纯文本等时也能写出正文（不再是空正文） */
@@ -91,7 +97,8 @@ public class ApiAwareErrorController extends BasicErrorController {
             MappingJackson2JsonView json = new MappingJackson2JsonView(objectMapper);
             return new ModelAndView(json, model);
         }
-        return new ModelAndView(new ErrorPageView(status, template()));
+        // 每次渲染时改写：StaticAssetVersions 自己缓存版本号，开发时改了文件也能拿到新版本号
+        return new ModelAndView(new ErrorPageView(status, assetVersions.rewriteHtml(template())));
     }
 
     private static boolean isApiPath(HttpServletRequest request) {

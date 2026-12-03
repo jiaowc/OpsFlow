@@ -209,31 +209,28 @@ public class K8sClient {
     }
     
     /**
-     * 回滚 Deployment 到上一版本或指定 revision
+     * 回滚目标版本：只有正数才是指定 revision；null、0、负数都按「上一版本」处理，返回 null（命令不加 --to-revision）
+     */
+    public static Integer effectiveRevision(Integer toRevision) {
+        return toRevision != null && toRevision > 0 ? toRevision : null;
+    }
+
+    /**
+     * 回滚目标的说明文字（日志、阶段日志用），和实际执行的命令一致：「revision N」或「上一版本」
+     */
+    public static String describeRevision(Integer toRevision) {
+        Integer revision = effectiveRevision(toRevision);
+        return revision != null ? "revision " + revision : "上一版本";
+    }
+
+    /**
+     * 回滚 Deployment 到上一版本或指定 revision（toRevision 不是正数时回滚到上一版本）
      */
     public String rollbackDeployment(String namespace, String deploymentName, Integer toRevision) {
         try {
             getAppsV1Api();
 
-            java.util.List<String> command = new java.util.ArrayList<>();
-            command.add("kubectl");
-            if (k8sConfigFile != null && !k8sConfigFile.isEmpty()) {
-                java.io.File configFile = new java.io.File(k8sConfigFile);
-                if (configFile.exists()) {
-                    command.add("--kubeconfig");
-                    command.add(k8sConfigFile);
-                }
-            }
-            command.add("rollout");
-            command.add("undo");
-            command.add("deployment/" + deploymentName);
-            command.add("-n");
-            command.add(namespace);
-            if (toRevision != null && toRevision > 0) {
-                command.add("--to-revision=" + toRevision);
-            }
-
-            ProcessBuilder processBuilder = new ProcessBuilder(command);
+            ProcessBuilder processBuilder = new ProcessBuilder(rollbackCommand(namespace, deploymentName, toRevision));
             processBuilder.redirectErrorStream(true);
             Process process = processBuilder.start();
 
@@ -252,8 +249,8 @@ public class K8sClient {
                 throw new RuntimeException(logText.isEmpty() ? "kubectl rollout undo 执行失败" : logText);
             }
 
-            String revisionInfo = toRevision != null ? ("revision " + toRevision) : "上一版本";
-            String message = String.format("已回滚 Deployment %s/%s 到 %s", namespace, deploymentName, revisionInfo);
+            String message = String.format("已回滚 Deployment %s/%s 到 %s", namespace, deploymentName,
+                    describeRevision(toRevision));
             if (!logText.isEmpty()) {
                 message += "\n" + logText;
             }
@@ -263,6 +260,29 @@ public class K8sClient {
             log.error("回滚Deployment失败", e);
             throw new RuntimeException("回滚Deployment失败: " + e.getMessage(), e);
         }
+    }
+
+    /** 回滚命令的参数列表；toRevision 经 {@link #effectiveRevision} 规整 */
+    java.util.List<String> rollbackCommand(String namespace, String deploymentName, Integer toRevision) {
+        java.util.List<String> command = new java.util.ArrayList<>();
+        command.add("kubectl");
+        if (k8sConfigFile != null && !k8sConfigFile.isEmpty()) {
+            java.io.File configFile = new java.io.File(k8sConfigFile);
+            if (configFile.exists()) {
+                command.add("--kubeconfig");
+                command.add(k8sConfigFile);
+            }
+        }
+        command.add("rollout");
+        command.add("undo");
+        command.add("deployment/" + deploymentName);
+        command.add("-n");
+        command.add(namespace);
+        Integer revision = effectiveRevision(toRevision);
+        if (revision != null) {
+            command.add("--to-revision=" + revision);
+        }
+        return command;
     }
 
     /**

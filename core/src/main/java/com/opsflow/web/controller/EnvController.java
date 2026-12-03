@@ -1,6 +1,7 @@
 package com.opsflow.web.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.EnvDTO;
 import com.opsflow.dao.mapper.ClusterMapper;
 import com.opsflow.dao.mapper.EnvMapper;
@@ -72,7 +73,7 @@ public class EnvController {
     public EnvDTO getEnv(@PathVariable Long id) {
         Env env = envMapper.selectById(id);
         if (env == null) {
-            return null;
+            throw new NotFoundException("环境不存在");
         }
         return toDto(env);
     }

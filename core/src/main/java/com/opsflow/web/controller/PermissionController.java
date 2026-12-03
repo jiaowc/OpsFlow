@@ -1,6 +1,7 @@
 package com.opsflow.web.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.PermissionDTO;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.common.util.RequiredFields;
@@ -63,7 +64,7 @@ public class PermissionController {
     public PermissionDTO getPermission(@PathVariable Long id) {
         Permission permission = permissionMapper.selectById(id);
         if (permission == null) {
-            return null;
+            throw new NotFoundException("权限不存在");
         }
         return getPermissionDTO(permission);
     }

@@ -3,6 +3,7 @@ package com.opsflow.web.controller;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.PipelineDTO;
 import com.opsflow.api.dto.PipelineStepDTO;
 import com.opsflow.common.constant.PipelineTypes;
@@ -74,7 +75,7 @@ public class PipelineController {
                 pipeline.setStepsConfig(objectMapper.writeValueAsString(request.getSteps()));
             }
         } catch (Exception e) {
-            throw new RuntimeException("步骤配置格式错误", e);
+            throw new RuntimeException("步骤配置序列化失败", e);
         }
         
         // 将parameterDefinitions转换为JSON字符串
@@ -83,7 +84,7 @@ public class PipelineController {
                 pipeline.setParameterDefinitions(objectMapper.writeValueAsString(request.getParameterDefinitions()));
             }
         } catch (Exception e) {
-            throw new RuntimeException("参数定义格式错误", e);
+            throw new RuntimeException("参数定义序列化失败", e);
         }
         
         pipeline.setStatus(request.getStatus() != null ? request.getStatus() : 1);
@@ -125,14 +126,14 @@ public class PipelineController {
      * 查询单个流水线模版详情。
      *
      * @param id 模版 ID
-     * @return 模版详情；不存在时返回 {@code null}
+     * @return 模版详情；不存在时抛 {@link NotFoundException}（404）
      */
     @RequiresPermission({"pipeline_config:manage", "pipeline:view", "deploy:create"})
     @GetMapping("/{id}")
     public PipelineDTO getPipeline(@PathVariable Long id) {
         Pipeline pipeline = pipelineMapper.selectById(id);
         if (pipeline == null) {
-            return null;
+            throw new NotFoundException("流水线模版不存在");
         }
         return getPipelineDTO(pipeline);
     }
@@ -175,7 +176,7 @@ public class PipelineController {
                 pipeline.setStepsConfig(objectMapper.writeValueAsString(request.getSteps()));
             }
         } catch (Exception e) {
-            throw new RuntimeException("步骤配置格式错误", e);
+            throw new RuntimeException("步骤配置序列化失败", e);
         }
         
         // 更新parameterDefinitions
@@ -184,7 +185,7 @@ public class PipelineController {
                 pipeline.setParameterDefinitions(objectMapper.writeValueAsString(request.getParameterDefinitions()));
             }
         } catch (Exception e) {
-            throw new RuntimeException("参数定义格式错误", e);
+            throw new RuntimeException("参数定义序列化失败", e);
         }
         
         pipeline.setUpdateTime(LocalDateTime.now());

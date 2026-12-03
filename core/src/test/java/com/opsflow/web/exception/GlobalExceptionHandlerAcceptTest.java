@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.opsflow.common.exception.AccessDeniedException;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +63,9 @@ class GlobalExceptionHandlerAcceptTest {
         @GetMapping("/api/p/access")
         public String access() { throw new AccessDeniedException("无权限执行此操作"); }
 
+        @GetMapping("/api/p/not-found")
+        public String notFound() { throw new NotFoundException("角色不存在"); }
+
         @GetMapping("/api/p/business")
         public String business() { throw new BusinessException("业务不允许"); }
 
@@ -95,6 +99,11 @@ class GlobalExceptionHandlerAcceptTest {
         @GetMapping("/api/p/data-access")
         public String dataAccess() { throw new DataAccessResourceFailureException("Communications link failure"); }
 
+        @GetMapping("/api/p/not-writable")
+        public String notWritable() {
+            throw new org.springframework.http.converter.HttpMessageNotWritableException("Could not write JSON: boom");
+        }
+
         @GetMapping("/api/p/runtime")
         public String runtime() { throw new IllegalStateException("boom"); }
 
@@ -120,6 +129,7 @@ class GlobalExceptionHandlerAcceptTest {
 
     static final List<Case> CASES = Arrays.asList(
             new Case("无权限", 403, () -> get("/api/p/access")),
+            new Case("资源不存在", 404, () -> get("/api/p/not-found")),
             new Case("业务错误", 400, () -> get("/api/p/business")),
             new Case("参数错误", 400, () -> get("/api/p/illegal-argument")),
             new Case("唯一键冲突", 400, () -> get("/api/p/duplicate")),
@@ -132,6 +142,7 @@ class GlobalExceptionHandlerAcceptTest {
             new Case("上传过大", 413, () -> post("/api/p/too-large")),
             new Case("上传格式不对", 400, () -> post("/api/p/multipart")),
             new Case("数据库错误", 500, () -> get("/api/p/data-access")),
+            new Case("返回结果序列化失败", 500, () -> get("/api/p/not-writable")),
             new Case("运行时错误", 500, () -> get("/api/p/runtime")),
             new Case("受检异常", 500, () -> get("/api/p/checked")));
 
@@ -221,7 +232,7 @@ class GlobalExceptionHandlerAcceptTest {
                 handlers.add(m.getName());
             }
         }
-        // 15 个按 CASES 触发 + 406 单独触发
+        // 17 个按 CASES 触发 + 406 单独触发
         assertEquals(CASES.size() + 1, handlers.size(),
                 "GlobalExceptionHandler 的处理方法数变了，请在 CASES 里补上新方法的触发请求: " + handlers);
     }

@@ -1,6 +1,7 @@
 package com.opsflow.web.exception;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.opsflow.web.assets.StaticAssetVersions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.web.ErrorProperties;
@@ -39,7 +40,8 @@ class ApiAwareErrorControllerTest {
         // 与 config/application.yml 的 spring.jackson.date-format 一致：确认 JSON 用的是注入的 ObjectMapper
         ObjectMapper objectMapper = new ObjectMapper().setDateFormat(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss"));
         mvc = MockMvcBuilders.standaloneSetup(new ApiAwareErrorController(
-                        new ApiErrorAttributes(), new ErrorProperties(), Collections.emptyList(), objectMapper))
+                        new ApiErrorAttributes(), new ErrorProperties(), Collections.emptyList(), objectMapper,
+                        new StaticAssetVersions()))
                 .build();
     }
 
@@ -129,6 +131,15 @@ class ApiAwareErrorControllerTest {
     void directAccessToErrorIsNotFoundPage() throws Exception {
         String body = html(get("/error").header("Accept", "text/html"), 404);
         assertTrue(body.contains("页面不存在"), body);
+    }
+
+    /** 错误页引用的样式和脚本要和主页面一样带 ?v=，才能长期缓存、回退版本时不拿到旧缓存 */
+    @Test
+    void errorPageAssetsAreVersioned() throws Exception {
+        String body = html(forwarded(404, "/no-such.html", "text/html"), 404);
+        assertTrue(body.matches("(?s).*href=\"/css/style\\.css\\?v=[0-9a-f]{10}\".*"), body);
+        assertTrue(body.matches("(?s).*src=\"/js/i18n/i18n\\.js\\?v=[0-9a-f]{10}\".*"), body);
+        assertTrue(body.matches("(?s).*src=\"/js/error-page\\.js\\?v=[0-9a-f]{10}\".*"), body);
     }
 
     @Test

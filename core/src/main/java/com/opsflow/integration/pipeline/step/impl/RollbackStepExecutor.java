@@ -54,6 +54,9 @@ public class RollbackStepExecutor implements StepExecutor {
             if (revisionText != null && !revisionText.trim().isEmpty()) {
                 toRevision = Integer.parseInt(revisionText.trim());
             }
+            // 0、负数和不填一样，回滚到上一版本；之后命令、日志都只用规整后的值
+            toRevision = K8sClient.effectiveRevision(toRevision);
+            String revisionDesc = K8sClient.describeRevision(toRevision);
 
             boolean waitRollout = !"false".equalsIgnoreCase(stepParams.get("waitRollout"));
             int timeoutSeconds = 300;
@@ -63,7 +66,7 @@ public class RollbackStepExecutor implements StepExecutor {
             }
             String nodeDesc = nodeCommandHelper.describeDeployNode(context);
 
-            log.info("回滚 Deployment: {}/{}, revision={}", namespace, deployment, toRevision);
+            log.info("回滚 Deployment: {}/{} 到 {}", namespace, deployment, revisionDesc);
             StringBuilder logBuilder = new StringBuilder();
             StageLogHelper.append(logBuilder, context, "执行节点: " + nodeDesc + "\n");
             if (nodeCommandHelper.resolveDeployNodeId(context) != null) {
@@ -73,9 +76,10 @@ public class RollbackStepExecutor implements StepExecutor {
                 command.append("kubectl -n ").append(NodeCommandHelper.shellQuote(namespace))
                     .append(" rollout undo ")
                     .append(NodeCommandHelper.shellQuote("deployment/" + deployment));
-                if (toRevision != null && toRevision > 0) {
+                if (toRevision != null) {
                     command.append(" --to-revision=").append(toRevision);
                 }
+                StageLogHelper.append(logBuilder, context, "回滚目标: " + revisionDesc + "\n");
                 NodeCommandHelper.CommandResult rollbackResult = nodeCommandHelper.runOnDeployNode(context, command.toString());
                 StageLogHelper.appendCommandOutput(logBuilder, context, rollbackResult.getOutput());
                 if (!rollbackResult.isSuccess()) {

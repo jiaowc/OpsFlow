@@ -1,5 +1,6 @@
 package com.opsflow.web.controller;
 
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.PipelineTemplateDTO;
 import com.opsflow.api.dto.TemplateVariableCheckDTO;
 import com.opsflow.service.PipelineTemplateService;
@@ -32,7 +33,12 @@ public class PipelineTemplateController {
 
     @GetMapping("/{id}")
     public PipelineTemplateDTO get(@PathVariable Long id) {
-        return pipelineTemplateService.getById(id);
+        // service 的 getById 查不到时返回 null，在接口层转成 404
+        PipelineTemplateDTO dto = pipelineTemplateService.getById(id);
+        if (dto == null) {
+            throw new NotFoundException("模版不存在");
+        }
+        return dto;
     }
 
     @PutMapping("/{id}")

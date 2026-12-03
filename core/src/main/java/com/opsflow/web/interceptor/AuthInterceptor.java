@@ -2,10 +2,12 @@ package com.opsflow.web.interceptor;
 
 import com.opsflow.service.PermissionService;
 import com.opsflow.web.controller.AuthController;
+import com.opsflow.web.exception.ErrorResponses;
 import com.opsflow.web.security.RequiresPermission;
 import com.opsflow.web.security.SessionPermissionResolver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -66,23 +68,23 @@ public class AuthInterceptor implements HandlerInterceptor {
             HttpSession session = request.getSession(false);
             if (session == null || session.getAttribute("authenticated") == null
                     || session.getAttribute("userId") == null) {
-                writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, "未登录，请先登录");
+                reject(response, HttpStatus.UNAUTHORIZED, "未登录，请先登录", null);
                 return false;
             }
             if (!isAccountUsable(session.getAttribute("userId"))) {
                 // 账号在登录之后被禁用或删除：旧会话立即作废，而不是等它自己过期
                 session.invalidate();
-                writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, "账号已被禁用或删除，请重新登录");
+                reject(response, HttpStatus.UNAUTHORIZED, "账号已被禁用或删除，请重新登录", null);
                 return false;
             }
             if (Boolean.TRUE.equals(session.getAttribute(AuthController.MUST_CHANGE_PASSWORD_KEY))
                     && !path.startsWith("/api/auth/")) {
-                writeJson(response, HttpServletResponse.SC_FORBIDDEN, "请先修改初始密码");
+                reject(response, HttpStatus.FORBIDDEN, "请先修改初始密码", null);
                 return false;
             }
             if (Boolean.TRUE.equals(session.getAttribute(com.opsflow.web.security.TwoFactorSession.MUST_ENROLL))
                     && !path.startsWith("/api/auth/")) {
-                writeJson(response, HttpServletResponse.SC_FORBIDDEN, "请先绑定两步验证", "two_factor.must_enroll");
+                reject(response, HttpStatus.FORBIDDEN, "请先绑定两步验证", "two_factor.must_enroll");
                 return false;
             }
             if (!checkPermission(handler, session, response)) {
@@ -119,19 +121,13 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (permissionService.hasAnyPermission(permissions, annotation.value())) {
             return true;
         }
-        writeJson(response, HttpServletResponse.SC_FORBIDDEN, "无权限执行此操作");
+        reject(response, HttpStatus.FORBIDDEN, "无权限执行此操作", null);
         return false;
     }
 
-    private void writeJson(HttpServletResponse response, int status, String message) throws Exception {
-        writeJson(response, status, message, null);
-    }
-
-    /** message、code 都是本类里的常量，不含需要转义的字符 */
-    private void writeJson(HttpServletResponse response, int status, String message, String code) throws Exception {
-        response.setStatus(status);
-        response.setContentType("application/json;charset=UTF-8");
-        response.getWriter().write("{\"error\":\"" + message + "\",\"message\":\"" + message + "\""
-                + (code != null ? ",\"code\":\"" + code + "\"" : "") + "}");
+    /** 拒绝请求：error 和 message 都用同一句说明（前端两个字段都可能读） */
+    private static void reject(HttpServletResponse response, HttpStatus status, String message, String code)
+            throws Exception {
+        ErrorResponses.writeJson(response, status, message, message, code);
     }
 }

@@ -1,18 +1,24 @@
 package com.opsflow.integration.pipeline.step.impl;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.opsflow.integration.k8s.K8sClient;
 import com.opsflow.integration.k8s.K8sCredentialService;
 import com.opsflow.integration.pipeline.NodeCommandHelper;
 import com.opsflow.integration.pipeline.PipelineExecutionContext;
 import com.opsflow.integration.pipeline.step.StepExecutionResult;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static com.opsflow.integration.pipeline.step.impl.StepTestSupport.failed;
 import static com.opsflow.integration.pipeline.step.impl.StepTestSupport.ok;
@@ -45,6 +51,7 @@ class RollbackStepExecutorTest {
     private PipelineExecutionContext context;
     private List<String> commands;
     private Map<Integer, NodeCommandHelper.CommandResult> results;
+    private ListAppender<ILoggingEvent> appender;
 
     @BeforeEach
     void setUp() {
@@ -68,6 +75,19 @@ class RollbackStepExecutorTest {
             return configured != null ? configured : ok("");
         });
         when(k8sCredentialService.buildRemoteKubeconfigSetup("exec-1", 7L, null)).thenReturn(KUBE_SETUP);
+
+        appender = new ListAppender<>();
+        appender.start();
+        ((Logger) LoggerFactory.getLogger(RollbackStepExecutor.class)).addAppender(appender);
+    }
+
+    @AfterEach
+    void tearDown() {
+        ((Logger) LoggerFactory.getLogger(RollbackStepExecutor.class)).detachAppender(appender);
+    }
+
+    private String serverLog() {
+        return appender.list.stream().map(ILoggingEvent::getFormattedMessage).collect(Collectors.joining("\n"));
     }
 
     private void useDeployNode() {
@@ -111,6 +131,43 @@ class RollbackStepExecutorTest {
 
         assertEquals(1, commands.size(), "waitRollout=false 时不等待滚动完成");
         assertFalse(commands.get(0).contains("--to-revision"));
+    }
+
+    /** toRevision ≤ 0 实际回滚到上一版本：服务端日志和阶段日志都要这么写，不能写成「revision 0」 */
+    @Test
+    void nonPositiveRevisionIsLoggedAsPreviousOnDeployNode() {
+        useDeployNode();
+        for (String revision : new String[]{"0", "-1"}) {
+            commands.clear();
+            appender.list.clear();
+            StepExecutionResult result = executor.execute("rollback", params("toRevision", revision, "waitRollout", "false"), context);
+
+            assertTrue(result.getSuccess());
+            assertFalse(commands.get(0).contains("--to-revision"), commands.get(0));
+            assertTrue(result.getLog().contains("上一版本"), "阶段日志应写明回滚目标: " + result.getLog());
+            assertFalse(result.getLog().contains("revision " + revision), result.getLog());
+            assertTrue(serverLog().contains("上一版本"), serverLog());
+            assertFalse(serverLog().contains("revision=" + revision) || serverLog().contains("revision " + revision), serverLog());
+        }
+    }
+
+    @Test
+    void explicitRevisionIsWrittenToStageLogOnDeployNode() {
+        useDeployNode();
+        StepExecutionResult result = executor.execute("rollback", params("toRevision", "12", "waitRollout", "false"), context);
+
+        assertTrue(result.getLog().contains("revision 12"), result.getLog());
+        assertTrue(serverLog().contains("revision 12"), serverLog());
+    }
+
+    /** 内置客户端：≤ 0 按「上一版本」传 null，K8sClient 的提示文字才不会写成「到 revision 0」 */
+    @Test
+    void nonPositiveRevisionIsPassedAsPreviousToBuiltInClient() {
+        when(k8sClient.rollbackDeployment(anyString(), anyString(), isNull())).thenReturn("ok");
+        executor.execute("rollback", params("toRevision", "0", "waitRollout", "false"), context);
+
+        verify(k8sClient).rollbackDeployment("dev", "ruoyi-vue", null);
+        assertFalse(serverLog().contains("revision=0") || serverLog().contains("revision 0"), serverLog());
     }
 
     @Test

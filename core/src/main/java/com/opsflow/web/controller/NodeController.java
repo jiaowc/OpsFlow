@@ -2,6 +2,7 @@ package com.opsflow.web.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.BuildNodeDTO;
 import com.opsflow.api.dto.NodeEnvCheckResultDTO;
 import com.opsflow.common.exception.BusinessException;
@@ -94,7 +95,7 @@ public class NodeController {
     public BuildNodeDTO getNode(@PathVariable Long id) {
         BuildNode node = buildNodeMapper.selectById(id);
         if (node == null) {
-            return null;
+            throw new NotFoundException("节点不存在");
         }
         return toDto(node);
     }

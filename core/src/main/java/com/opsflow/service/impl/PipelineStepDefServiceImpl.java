@@ -128,7 +128,8 @@ public class PipelineStepDefServiceImpl implements PipelineStepDefService {
             }
             return objectMapper.writeValueAsString(contentConfig);
         } catch (Exception e) {
-            throw new BusinessException("步骤内容配置格式错误");
+            // 序列化服务端拿到的 Map 失败属于服务端故障（500），不是调用方的错
+            throw new IllegalStateException("保存步骤内容失败：服务端序列化出错", e);
         }
     }
 

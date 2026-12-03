@@ -192,7 +192,8 @@ public class PipelineRollbackService {
         try {
             rollbackJob.setBuildParameters(objectMapper.writeValueAsString(params));
         } catch (Exception e) {
-            throw new BusinessException("序列化回滚参数失败");
+            // 回滚参数由服务端组装，序列化失败属于服务端故障（500），不是调用方的错
+            throw new IllegalStateException("序列化回滚参数失败", e);
         }
         BuildJobCreatorUtils.stampCreator(objectMapper, rollbackJob,
                 support.getCurrentUserId(), support.getCurrentUsername());

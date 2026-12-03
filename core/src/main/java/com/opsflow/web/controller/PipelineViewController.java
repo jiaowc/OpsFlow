@@ -1,5 +1,6 @@
 package com.opsflow.web.controller;
 
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.PipelineBoardViewDTO;
 import com.opsflow.service.PipelineViewService;
 import com.opsflow.web.security.RequiresPermission;
@@ -33,7 +34,12 @@ public class PipelineViewController {
     @RequiresPermission({"pipeline:view", "pipeline_config:manage"})
     @GetMapping("/{id}")
     public PipelineBoardViewDTO get(@PathVariable Long id) {
-        return pipelineViewService.getById(id);
+        // service 的 getById 查不到时返回 null，在接口层转成 404
+        PipelineBoardViewDTO dto = pipelineViewService.getById(id);
+        if (dto == null) {
+            throw new NotFoundException("视图不存在");
+        }
+        return dto;
     }
 
     @RequiresPermission("pipeline_config:manage")
