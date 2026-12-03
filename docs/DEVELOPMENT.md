@@ -102,9 +102,12 @@ node scripts/dev/run-frontend-tests.js                       # 全部前端测�
 node scripts/dev/run-frontend-tests.js core/src/test/js/modal.test.js   # 只跑一个文件
 node scripts/dev/run-frontend-tests.js --headed              # 显示浏览器窗口，调试用
 CHROME_BIN=/path/to/chromium node scripts/dev/run-frontend-tests.js     # 指定浏览器
+OPSFLOW_FRONTEND_TEST_LANG=en-US node scripts/dev/run-frontend-tests.js  # 指定浏览器语言（navigator.language），默认 zh-CN，不跟随系统
 ```
 
 退出码：`0` 全部通过（标了 `todo` 的已知问题不算失败），`1` 有用例失败，`2` 环境问题（Node 低于 20、找不到浏览器）。判断结果看最后的汇总行（`ℹ fail 0`）和退出码：Node 自带的 spec 输出会把失败的 `todo` 用例也列在末尾的「✖ failing tests」里，这些条目带 `⚠` 和 `# <todo 说明>`，属于已登记的已知问题，不是这次的失败。用例失败时，报错后面附页面里的未捕获异常和 `console.error`，并截图到 `OPSFLOW_FRONTEND_TEST_ARTIFACTS`（默认是系统临时目录下的 `opsflow-frontend-test`）。
+
+每个测试文件跑完会关浏览器、删掉浏览器的临时目录（系统临时目录下的 `opsflow-frontend-chrome-*`）。Chrome 退出后偶尔还会往这个目录写最后几个文件，删除会重试几次；仍然删不掉时只打一行 `[frontend-test] 删除浏览器临时目录失败（不影响测试结果）` 警告，不算失败。收尾（关浏览器、删目录）出任何问题都会照样关掉静态服务、结束测试进程，不会卡住；浏览器启动后初始化失败时，也会先关掉已启动的 Chrome 再报错。测试框架自己的测试在 `scripts/dev/frontend-test/test/`，和页面测试一起跑。
 
 写测试：
 

@@ -15,8 +15,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.method.HandlerMethod;
 
 import javax.servlet.http.HttpSession;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -226,5 +228,44 @@ class AuthInterceptorTest {
     @Test
     void nonControllerHandlersSkipPermissionCheck() throws Exception {
         assertEquals(200, status(loggedIn("/api/files/x"), new Object()));
+    }
+    // ---------- 401/403 正文逐字节固定（改用公共方法写 JSON 前后必须一致） ----------
+
+    private static void assertBody(MockHttpServletResponse response, int status, String expected) {
+        assertEquals(status, response.getStatus());
+        assertEquals("application/json;charset=UTF-8", response.getContentType());
+        assertArrayEquals(expected.getBytes(StandardCharsets.UTF_8), response.getContentAsByteArray(),
+                () -> new String(response.getContentAsByteArray(), StandardCharsets.UTF_8));
+    }
+
+    private MockHttpServletResponse run(MockHttpServletRequest request, Object handler) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        assertFalse(interceptor.preHandle(request, response, handler));
+        return response;
+    }
+
+    @Test
+    void 拒绝时的正文逐字节不变() throws Exception {
+        assertBody(run(new MockHttpServletRequest("GET", "/api/task/list"), handler(MethodLevel.class, "open")), 401,
+                "{\"error\":\"未登录，请先登录\",\"message\":\"未登录，请先登录\"}");
+
+        MockHttpServletRequest disabled = loggedIn("/api/task/list");
+        when(userMapper.selectById(7L)).thenReturn(user(0));
+        assertBody(run(disabled, handler(MethodLevel.class, "open")), 401,
+                "{\"error\":\"账号已被禁用或删除，请重新登录\",\"message\":\"账号已被禁用或删除，请重新登录\"}");
+        when(userMapper.selectById(7L)).thenReturn(user(1));
+
+        MockHttpServletRequest mustChange = loggedIn("/api/task/list", "*");
+        mustChange.getSession().setAttribute(AuthController.MUST_CHANGE_PASSWORD_KEY, Boolean.TRUE);
+        assertBody(run(mustChange, handler(MethodLevel.class, "open")), 403,
+                "{\"error\":\"请先修改初始密码\",\"message\":\"请先修改初始密码\"}");
+
+        MockHttpServletRequest mustEnroll = loggedIn("/api/task/list", "*");
+        mustEnroll.getSession().setAttribute(com.opsflow.web.security.TwoFactorSession.MUST_ENROLL, Boolean.TRUE);
+        assertBody(run(mustEnroll, handler(MethodLevel.class, "open")), 403,
+                "{\"error\":\"请先绑定两步验证\",\"message\":\"请先绑定两步验证\",\"code\":\"two_factor.must_enroll\"}");
+
+        assertBody(run(loggedIn("/api/task/1/unlock", "deploy:view"), handler(MethodLevel.class, "guarded")), 403,
+                "{\"error\":\"无权限执行此操作\",\"message\":\"无权限执行此操作\"}");
     }
 }

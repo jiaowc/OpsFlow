@@ -1,5 +1,6 @@
 package com.opsflow.web.controller;
 
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.PipelineStepDefDTO;
 import com.opsflow.service.PipelineStepDefService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,7 +34,12 @@ public class PipelineStepDefController {
 
     @GetMapping("/{id}")
     public PipelineStepDefDTO get(@PathVariable Long id) {
-        return pipelineStepDefService.getById(id);
+        // service 的 getById 查不到时返回 null，在接口层转成 404
+        PipelineStepDefDTO dto = pipelineStepDefService.getById(id);
+        if (dto == null) {
+            throw new NotFoundException("步骤不存在");
+        }
+        return dto;
     }
 
     @PutMapping("/{id}")

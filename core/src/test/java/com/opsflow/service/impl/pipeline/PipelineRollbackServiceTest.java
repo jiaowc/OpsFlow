@@ -30,6 +30,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -183,6 +184,19 @@ class PipelineRollbackServiceTest {
         assertEquals("该任务由上线任务创建，请在上线任务里处理", e.getMessage());
         verify(buildJobMapper, never()).insert(any(BuildJob.class));
         verify(buildJobMapper, never()).updateById(any(BuildJob.class));
+        verify(runner, never()).launchJob(any());
+    }
+
+    /** 回滚参数序列化失败是服务端故障：抛 IllegalStateException（500），不是 BusinessException（400），也不写记录 */
+    @Test
+    void rollbackParamsSerializeFailureIsServerError() throws Exception {
+        ObjectMapper failing = org.mockito.Mockito.spy(new ObjectMapper());
+        doThrow(new com.fasterxml.jackson.core.JsonProcessingException("boom") { })
+                .when(failing).writeValueAsString(any());
+        ReflectionTestUtils.setField(service, "objectMapper", failing);
+
+        assertThrows(IllegalStateException.class, () -> service.rollbackPipelineJob(31L, rollbackTo(29L)));
+        verify(buildJobMapper, never()).insert(any(BuildJob.class));
         verify(runner, never()).launchJob(any());
     }
 

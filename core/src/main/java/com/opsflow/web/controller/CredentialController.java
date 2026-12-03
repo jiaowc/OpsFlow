@@ -1,5 +1,6 @@
 package com.opsflow.web.controller;
 
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.CredentialDTO;
 import com.opsflow.service.CredentialService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,7 +48,12 @@ public class CredentialController {
 
     @GetMapping("/{id}")
     public CredentialDTO get(@PathVariable Long id) {
-        return credentialService.getById(id);
+        // service 的 getById 查不到时返回 null，在接口层转成 404
+        CredentialDTO dto = credentialService.getById(id);
+        if (dto == null) {
+            throw new NotFoundException("钥匙不存在");
+        }
+        return dto;
     }
 
     @PutMapping("/{id}")

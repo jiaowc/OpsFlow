@@ -2,6 +2,7 @@ package com.opsflow.web.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.GitRefBatchRequest;
 import com.opsflow.api.dto.ServiceDTO;
 import com.opsflow.common.exception.BusinessException;
@@ -108,7 +109,7 @@ public class ServiceController {
     public ServiceDTO getService(@PathVariable Long id) {
         Service service = serviceMapper.selectById(id);
         if (service == null) {
-            return null;
+            throw new NotFoundException("服务不存在");
         }
         projectAccessService.assertCanViewService(id);
         return toDto(service);

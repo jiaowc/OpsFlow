@@ -2,6 +2,7 @@ package com.opsflow.web.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.ComponentDTO;
 import com.opsflow.common.constant.ComponentAuthTypes;
 import com.opsflow.common.exception.BusinessException;
@@ -162,7 +163,7 @@ public class ComponentController {
     public ComponentDTO getComponent(@PathVariable Long id) {
         Component component = componentMapper.selectById(id);
         if (component == null) {
-            return null;
+            throw new NotFoundException("组件不存在");
         }
         return getComponentDTO(component);
     }
@@ -763,7 +764,8 @@ public class ComponentController {
         try {
             component.setAuthConfig(objectMapper.writeValueAsString(config));
         } catch (Exception e) {
-            throw new BusinessException("认证配置格式错误");
+            // 配置是上面解析、校验过的，写回失败属于服务端故障（500），不是调用方的错
+            throw new IllegalStateException("保存认证配置失败：服务端序列化出错", e);
         }
     }
 

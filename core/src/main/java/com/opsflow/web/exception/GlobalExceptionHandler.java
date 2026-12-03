@@ -2,6 +2,7 @@ package com.opsflow.web.exception;
 
 import com.opsflow.common.exception.AccessDeniedException;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.web.audit.AuditLogInterceptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +23,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,14 +45,22 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> handleAccessDeniedException(AccessDeniedException e, HttpServletRequest request) {
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, e.getMessage());
-        logger.warn("无权限: {}", e.getMessage());
+        warnClientError(request, "无权限", e.getMessage(), e);
         return ErrorResponses.of(HttpStatus.FORBIDDEN, "无权限", e.getMessage());
+    }
+
+    /** 资源不存在：404；比 BusinessException 更具体，Spring 会优先选这个方法 */
+    @ExceptionHandler(NotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleNotFoundException(NotFoundException e, HttpServletRequest request) {
+        request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, e.getMessage());
+        warnClientError(request, "资源不存在", e.getMessage(), e);
+        return ErrorResponses.of(HttpStatus.NOT_FOUND, "资源不存在", e.getMessage());
     }
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<Map<String, Object>> handleBusinessException(BusinessException e, HttpServletRequest request) {
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, e.getMessage());
-        logger.warn("业务错误: {}", e.getMessage());
+        warnClientError(request, "业务错误", e.getMessage(), e);
         return ErrorResponses.of(HttpStatus.BAD_REQUEST, "业务错误", e.getMessage());
     }
 
@@ -58,20 +68,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleIllegalArgumentException(IllegalArgumentException e, HttpServletRequest request) {
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, e.getMessage());
         // 绝大多数来自接口参数校验，属于调用方错误：一行 WARN 带抛出位置，完整堆栈只在 DEBUG 输出
-        StackTraceElement[] trace = e.getStackTrace();
-        if (trace != null && trace.length > 0) {
-            logger.warn("参数错误: {}（位置 {}）", e.getMessage(), trace[0]);
-        } else {
-            logger.warn("参数错误: {}", e.getMessage());
-        }
-        logger.debug("参数错误堆栈", e);
+        warnClientError(request, "参数错误", e.getMessage(), e);
         return ErrorResponses.of(HttpStatus.BAD_REQUEST, "参数错误", e.getMessage());
     }
 
     /** 唯一键冲突：只告诉用户「已存在」，不回显 SQL */
     @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
     public ResponseEntity<Map<String, Object>> handleDuplicateKey(org.springframework.dao.DuplicateKeyException e, HttpServletRequest request) {
-        logger.warn("唯一键冲突: {}", rootMessage(e));
+        warnClientError(request, "唯一键冲突", rootMessage(e), null);
         return badRequest(request, "参数错误", "名称或唯一标识已存在，请更换后重试");
     }
 
@@ -79,7 +83,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleDataIntegrity(org.springframework.dao.DataIntegrityViolationException e, HttpServletRequest request) {
         String root = rootMessage(e);
-        logger.warn("数据完整性错误: {}", root);
+        warnClientError(request, "数据完整性错误", root, null);
         String message = "提交的数据不符合要求，请检查必填项和内容长度";
         if (root.contains("Data too long")) {
             message = "内容超出长度限制，请缩短后重试";
@@ -94,19 +98,24 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(org.springframework.web.bind.MissingServletRequestParameterException.class)
     public ResponseEntity<Map<String, Object>> handleMissingParameter(
             org.springframework.web.bind.MissingServletRequestParameterException e, HttpServletRequest request) {
-        return badRequest(request, "参数错误", "缺少必填参数: " + e.getParameterName());
+        String message = "缺少必填参数: " + e.getParameterName();
+        warnClientError(request, "参数错误", message, null);
+        return badRequest(request, "参数错误", message);
     }
 
     @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Map<String, Object>> handleTypeMismatch(
             org.springframework.web.method.annotation.MethodArgumentTypeMismatchException e, HttpServletRequest request) {
-        return badRequest(request, "参数错误", "参数 " + e.getName() + " 格式不正确");
+        // 只记参数名，不记传入的值（可能是任意用户输入）
+        String message = "参数 " + e.getName() + " 格式不正确";
+        warnClientError(request, "参数错误", message, null);
+        return badRequest(request, "参数错误", message);
     }
 
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> handleNotReadable(
             org.springframework.http.converter.HttpMessageNotReadableException e, HttpServletRequest request) {
-        logger.warn("请求体无法解析: {}", rootMessage(e));
+        warnClientError(request, "请求体无法解析", rootMessage(e), null);
         return badRequest(request, "参数错误", "请求体格式不正确");
     }
 
@@ -116,7 +125,7 @@ public class GlobalExceptionHandler {
             HttpRequestMethodNotSupportedException e, HttpServletRequest request) {
         String message = "接口不支持 " + e.getMethod() + " 请求";
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
-        logger.warn("请求方法不支持: {} {}", e.getMethod(), request.getRequestURI());
+        warnClientError(request, "请求方法不支持", message, null);
         ResponseEntity.BodyBuilder builder = ErrorResponses.status(HttpStatus.METHOD_NOT_ALLOWED);
         Set<HttpMethod> allowed = e.getSupportedHttpMethods();
         if (allowed != null && !allowed.isEmpty()) {
@@ -137,7 +146,7 @@ public class GlobalExceptionHandler {
             message += "，请使用 " + MediaType.toString(supported);
         }
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
-        logger.warn("请求格式不支持: {} {}", actual, request.getRequestURI());
+        warnClientError(request, "请求格式不支持", "Content-Type " + actual, null);
         ResponseEntity.BodyBuilder builder = ErrorResponses.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
         if (supported != null && !supported.isEmpty()) {
             builder.header(HttpHeaders.ACCEPT, MediaType.toString(supported));
@@ -154,7 +163,7 @@ public class GlobalExceptionHandler {
             HttpMediaTypeNotAcceptableException e, HttpServletRequest request) {
         String message = "接口只能返回 JSON，请把 Accept 设为 application/json 或 */*";
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
-        logger.warn("返回格式不支持: Accept={} {}", request.getHeader(HttpHeaders.ACCEPT), request.getRequestURI());
+        warnClientError(request, "返回格式不支持", "Accept=" + request.getHeader(HttpHeaders.ACCEPT), null);
         return ErrorResponses.of(HttpStatus.NOT_ACCEPTABLE, "返回格式不支持", message);
     }
 
@@ -164,14 +173,14 @@ public class GlobalExceptionHandler {
             MaxUploadSizeExceededException e, HttpServletRequest request) {
         String message = uploadLimitMessage();
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
-        logger.warn("上传文件过大: {} {}", request.getRequestURI(), rootMessage(e));
+        warnClientError(request, "上传文件过大", rootMessage(e), null);
         return ErrorResponses.of(HttpStatus.PAYLOAD_TOO_LARGE, "上传文件过大", message);
     }
 
     /** 其他 multipart 解析失败（格式不对、流中断等） */
     @ExceptionHandler(MultipartException.class)
     public ResponseEntity<Map<String, Object>> handleMultipart(MultipartException e, HttpServletRequest request) {
-        logger.warn("上传内容无法解析: {} {}", request.getRequestURI(), rootMessage(e));
+        warnClientError(request, "上传内容无法解析", rootMessage(e), null);
         return badRequest(request, "参数错误", "上传内容格式不正确");
     }
 
@@ -212,6 +221,55 @@ public class GlobalExceptionHandler {
         String message = "数据库操作失败，请稍后重试或联系管理员";
         request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
         logger.error("数据库错误: {}", e.getMessage(), e);
+        return ErrorResponses.of(HttpStatus.INTERNAL_SERVER_ERROR, "服务器错误", message);
+    }
+
+    /**
+     * 调用方错误（4xx）统一记一行 WARN：「类别: 详情（方法 路径[，位置 类.方法(文件:行)]）」。
+     * 路径用 getRequestURI，不带查询串，避免把 token 之类的参数写进日志；
+     * 传了异常（项目代码自己抛的）时带抛出位置，完整堆栈只在 DEBUG 输出。
+     */
+    private static void warnClientError(HttpServletRequest request, String category, String detail, Throwable e) {
+        String where = request.getMethod() + " " + request.getRequestURI();
+        StackTraceElement site = e != null ? throwSite(e) : null;
+        if (site != null) {
+            logger.warn("{}: {}（{}，位置 {}）", category, detail, where, site);
+        } else {
+            logger.warn("{}: {}（{}）", category, detail, where);
+        }
+        if (e != null) {
+            logger.debug(category + "堆栈", e);
+        }
+    }
+
+    /** 抛出位置：堆栈里第一个项目自己的帧（com.opsflow.），没有时取第一帧 */
+    static StackTraceElement throwSite(Throwable e) {
+        StackTraceElement[] trace = e.getStackTrace();
+        if (trace == null || trace.length == 0) {
+            return null;
+        }
+        for (StackTraceElement frame : trace) {
+            if (frame.getClassName().startsWith("com.opsflow.")) {
+                return frame;
+            }
+        }
+        return trace[0];
+    }
+
+    /**
+     * 接口返回值写成 JSON 失败（服务端问题）：500 + 通用说明，不回显 Jackson 原文（含类名、字段路径），
+     * 详情和堆栈只进 ERROR 日志。Jackson 失败前可能已写出半截内容，响应还没提交时先清掉。
+     */
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotWritableException.class)
+    public ResponseEntity<Map<String, Object>> handleNotWritable(
+            org.springframework.http.converter.HttpMessageNotWritableException e,
+            HttpServletRequest request, HttpServletResponse response) {
+        String message = "服务器处理响应时出错";
+        request.setAttribute(AuditLogInterceptor.ATTR_ERROR_MESSAGE, message);
+        logger.error("返回结果序列化失败（{} {}）: {}", request.getMethod(), request.getRequestURI(), e.getMessage(), e);
+        if (!response.isCommitted()) {
+            response.resetBuffer();
+        }
         return ErrorResponses.of(HttpStatus.INTERNAL_SERVER_ERROR, "服务器错误", message);
     }
 

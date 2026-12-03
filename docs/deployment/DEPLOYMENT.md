@@ -354,6 +354,19 @@ docker compose pull opsflow && docker compose up -d --no-build
 
 不要用 `docker compose down -v` 升级，它会把数据库卷一起删掉。
 
+体验镜像（all-in-one）的数据都在 `/data` 卷里，升级和回退都是保留卷、换镜像重建容器：
+
+```bash
+# 备份数据库和数据目录（主密钥在 /data/app）
+docker exec opsflow-allinone mysqldump --single-transaction opsflow > opsflow-db-$(date +%Y%m%d).sql
+docker cp opsflow-allinone:/data/app ./opsflow-app-$(date +%Y%m%d)
+
+# 换镜像重建（卷不动）；回退时把 <新版本> 换成旧版本
+docker stop -t 60 opsflow-allinone && docker rm opsflow-allinone
+docker run -d --name opsflow-allinone -p 8080:8080 \
+  -v opsflow-allinone-data:/data ghcr.io/jiaowc/opsflow-allinone:<新版本>
+```
+
 每个版本的行为和接口变化、需要提前处理的事项，见 [UPGRADE.md](../UPGRADE.md)，升级前务必看一遍。
 
 企业版和社区版库结构相同，换镜像即可升级或回退，数据保留。企业版的功能和获取方式见 <https://www.opslink.cn>。

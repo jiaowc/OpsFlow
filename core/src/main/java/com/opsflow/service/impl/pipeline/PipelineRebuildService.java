@@ -174,8 +174,9 @@ public class PipelineRebuildService {
         try {
             return objectMapper.writeValueAsString(params);
         } catch (Exception e) {
-            log.warn("序列化重建参数失败，回退原参数并尝试剔除 rollback: {}", e.getMessage());
-            return sourceJson;
+            // 不能退回原参数：原参数可能带 rollback=true，新记录会以回滚模式执行、跳过 CI
+            log.error("序列化重建参数失败，放弃本次重建: {}", e.getMessage(), e);
+            throw new IllegalStateException("重建失败：服务端序列化构建参数出错", e);
         }
     }
 }

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.opsflow.api.dto.RoleDTO;
 import com.opsflow.api.dto.PermissionDTO;
 import com.opsflow.common.exception.BusinessException;
+import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.RequiredFields;
 import com.opsflow.dao.mapper.*;
 import com.opsflow.dao.model.*;
@@ -59,7 +60,7 @@ public class RoleController {
     public RoleDTO getRole(@PathVariable Long id) {
         Role role = roleMapper.selectById(id);
         if (role == null) {
-            return null;
+            throw new NotFoundException("角色不存在");
         }
         return getRoleDTO(role);
     }
