@@ -101,6 +101,10 @@ class PipelineSplitLogicTest {
         ReflectionTestUtils.setField(rollback, "pipelineMapper", pipelineMapper);
         ReflectionTestUtils.setField(rollback, "buildJobMapper", buildJobMapper);
         ReflectionTestUtils.setField(rollback, "support", support);
+        RollbackHistoryQuery history = new RollbackHistoryQuery();
+        ReflectionTestUtils.setField(history, "buildJobMapper", buildJobMapper);
+        ReflectionTestUtils.setField(history, "support", support);
+        ReflectionTestUtils.setField(rollback, "rollbackHistoryQuery", history);
 
         Pipeline cicd = new Pipeline();
         cicd.setPipelineType(PipelineTypes.CICD);

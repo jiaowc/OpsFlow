@@ -97,6 +97,11 @@ class PipelineRollbackServiceTest {
         doReturn(7L).when(support).getCurrentUserId();
         doReturn("alice").when(support).getCurrentUsername();
         ReflectionTestUtils.setField(service, "support", support);
+        // 历史镜像查询用真实实现（与本服务共用同一个 mapper 桩），保证取数规则没变
+        RollbackHistoryQuery history = new RollbackHistoryQuery();
+        ReflectionTestUtils.setField(history, "buildJobMapper", buildJobMapper);
+        ReflectionTestUtils.setField(history, "support", support);
+        ReflectionTestUtils.setField(service, "rollbackHistoryQuery", history);
     }
 
     private static BuildJob job(Long id, String number, String image, String tag) {
@@ -180,15 +185,38 @@ class PipelineRollbackServiceTest {
         assertEquals("branch", captor.getValue().getNextGitType());
     }
 
+    /** 上线任务建的 Job 也按生产部署策略判断能否回滚；回滚记录不挂到上线任务上，只在参数里记下来源 */
     @Test
-    void managedJobCannotBeRolledBackFromPipelineView() {
+    void managedJobRollsBackThroughPolicyWithoutJoiningTheManagedTask() throws Exception {
         latest.setDeployTaskId(5L);
-        BusinessException e = assertThrows(BusinessException.class,
+        latest.setBuildParameters("{\"imageFullName\":\"" + IMAGE_B + "\",\"deployTaskId\":5,\"deploySequence\":2,"
+                + "\"k8sNamespace\":\"ee-dev\"}");
+
+        service.rollbackPipelineJob(31L, rollbackTo(29L));
+
+        ArgumentCaptor<BuildJob> captor = ArgumentCaptor.forClass(BuildJob.class);
+        verify(buildJobMapper).insert(captor.capture());
+        BuildJob created = captor.getValue();
+        assertNull(created.getDeployTaskId(), "回滚记录不带 deployTaskId，不参与上线任务的汇总");
+        Map<String, String> p = params(created);
+        assertFalse(p.containsKey("deployTaskId"), "参数里不能留着原上线任务的 deployTaskId");
+        assertFalse(p.containsKey("deploySequence"));
+        assertEquals("5", p.get("rollbackOfManagedTaskId"));
+        assertEquals("true", p.get("rollback"));
+        assertEquals(IMAGE_A, p.get("image"));
+        verify(runner).launchJob(40L);
+    }
+
+    @Test
+    void managedJobRollbackIsStillCheckedByProdDeployPolicy() {
+        latest.setDeployTaskId(5L);
+        rejectingRollbackPolicy();
+        BusinessException list = assertThrows(BusinessException.class, () -> service.listRollbackCandidates(31L));
+        BusinessException post = assertThrows(BusinessException.class,
                 () -> service.rollbackPipelineJob(31L, rollbackTo(29L)));
-        assertEquals("该任务由上线任务创建，请在上线任务里处理", e.getMessage());
+        assertEquals("策略拒绝回滚", list.getMessage(), "打开弹窗和提交给出同一个原因");
+        assertEquals("策略拒绝回滚", post.getMessage());
         verify(buildJobMapper, never()).insert(any(BuildJob.class));
-        verify(buildJobMapper, never()).updateById(any(BuildJob.class));
-        verify(runner, never()).launchJob(any());
     }
 
     /** 回滚参数序列化失败是服务端故障：抛 IllegalStateException（500），不是 BusinessException（400），也不写记录 */
@@ -205,9 +233,9 @@ class PipelineRollbackServiceTest {
     }
 
     @Test
-    void managedJobIsNotRollbackable() {
+    void managedJobIsRollbackableLikeOtherJobs() {
         latest.setDeployTaskId(5L);
-        assertFalse(service.canRollback(latest));
+        assertTrue(service.canRollback(latest), "能不能点由权限和生产部署策略决定，不再一律置灰");
     }
 
     /** 生产环境回滚要先经过生产部署策略（企业版强制模式下没有生产部署权限的人被拒），且在二次确认之前 */

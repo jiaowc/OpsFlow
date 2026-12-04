@@ -2,6 +2,29 @@
 
 升级步骤见 [部署文档「升级」](deployment/DEPLOYMENT.md#升级)：备份数据库和 `./data` → 换新版本 → 启动时自动迁移。本文只列**行为和接口的变化**。
 
+## 1.1.13（2026-12-04）
+
+**本版有 1 个数据库迁移：V12**，在 `deploy_task` 表加一列 `rollback_of_task_id`（bigint，可空）和索引 `idx_deploy_task_rollback_of`。启动时由 Flyway 自动执行（关闭了自动迁移的，先执行 `bash scripts/database/migrate.sh`），可以重复执行（列和索引已存在时跳过）。只加列和索引，不删表、不删列；只有企业版写这一列，社区版一直为空。
+
+**回退到 1.1.12**：可以直接换回 1.1.12 镜像，**回退前不需要处理数据库**。
+
+- 1.1.12 不读这一列，多一列不影响运行。Flyway 不会回滚 V12；1.1.12 启动时把它当作「未来版本」跳过，不会报错；之后再升级到 1.1.13 也不会重复执行。
+- 回退后，本版的行为变化一起回到 1.1.12 的样子：扩展创建的流水线 Job 又不能在流水线视图回滚。
+- 想连库结构一起还原，只能恢复升级前的数据库备份。如果手工删了 V12 加的列和索引，之后不要直接再升级到 1.1.13：迁移记录还在，不会重新加列，要先把列加回去。
+
+- **扩展创建的流水线 Job 也能在流水线视图回滚**（只影响装了企业版等扩展的部署，社区版没有这类 Job，行为不变）：
+  - 以前 `deployTaskId` 非空的 Job 一律不能回滚：列表的 `rollbackable` 固定为 `false`，`POST /api/pipeline-run/{jobId}/rollback` 直接返回 400「该任务由上线任务创建，请在上线任务里处理」。
+  - 现在和普通 Job 一样按 `ProdDeployPolicy`（`Trigger.ROLLBACK`）判断，打开回滚弹窗（`GET .../rollback-candidates`）和提交给出同一个原因。
+  - 回滚新建的记录不带 `deployTaskId`，`build_parameters` 里去掉 `deployTaskId`、`deploySequence`，加 `rollbackOfManagedTaskId`（原 Job 的 `deployTaskId`）。`onRollbackStarted`、`onJobFinished` 照常回调，但这条记录的 `deployTaskId` 为空，扩展按「不归自己管」处理即可（企业版上线任务就是这样，不会因此改任务状态）。
+  - 前端文案 `pipeline.rollback.managed` 已删除。
+  - 没有数据库迁移，回退换回旧镜像即可。
+
+- **数据库迁移 V12：`deploy_task` 表新增一列 `rollback_of_task_id`**（bigint，可空，带索引 `idx_deploy_task_rollback_of`），启动时由 Flyway 自动执行（关闭了自动迁移的，先执行 `bash scripts/database/migrate.sh`），可重复执行（列和索引已存在时跳过）：
+  - 只有企业版写这一列（上线任务「回滚」生成的新任务记下原任务 ID），社区版一直为空，行为不变。
+  - 回退换回旧镜像即可，**回退前不需要处理数据库**：旧版不读这一列；Flyway 不会回滚 V12，旧版启动时把它当作「未来版本」跳过。要彻底删掉时自行执行 `ALTER TABLE deploy_task DROP INDEX idx_deploy_task_rollback_of, DROP COLUMN rollback_of_task_id`；删了之后不要直接再升级到本版（迁移记录还在，不会重新加列），要先把列加回去。
+
+- **流水线回滚的「历史成功镜像」查询抽成公共组件 `RollbackHistoryQuery`**（`com.opsflow.service.impl.pipeline`）：流水线回滚候选和扩展找「上一个版本」共用同一套取数规则（同服务 + 同环境、部署成功、有镜像，按创建时间倒序，最多看最近 50 条；可选只看早于某个时间的记录）。流水线回滚的行为不变。
+
 ## 1.1.12（2026-12-04）
 
 **本版有 3 个数据库迁移：V9、V10、V11**，启动时由 Flyway 自动执行（关闭了自动迁移的，先执行 `bash scripts/database/migrate.sh`）。三个迁移都只加列或改文案，不删表、不删列：
