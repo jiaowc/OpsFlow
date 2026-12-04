@@ -205,6 +205,35 @@ public class PipelineJobSupport {
         return null;
     }
 
+    /**
+     * 任务所在的环境必须还存在：build_job.env_id 不为空，查不到只能是环境已被删除。
+     * 不能把 null 交给生产部署策略（等于不按生产拦截），也不该先建出一条注定失败的任务。
+     *
+     * @param env   按 envId 查到的环境，可为 null
+     * @param envId 任务记录里的环境 ID
+     * @return 环境本身
+     */
+    public static Env requireExistingEnv(Env env, Long envId) {
+        if (env == null) {
+            throw new BusinessException("任务所在的环境（ID " + envId + "）已被删除，不能再执行；请在现有环境下重新建任务");
+        }
+        return env;
+    }
+
+    /**
+     * 要求流水线模版存在且已启用。Run、推送构建、回滚都按这条规则，与新建、编辑任务一致：
+     * 模版禁用后已有任务也不能再跑。
+     *
+     * @param pipeline 按模版 ID 查到的模版，可为 null
+     * @return 模版本身
+     */
+    public static Pipeline requireEnabledPipeline(Pipeline pipeline) {
+        if (pipeline == null || pipeline.getStatus() == null || pipeline.getStatus() != 1) {
+            throw new BusinessException("Pipeline 模版不存在或已禁用");
+        }
+        return pipeline;
+    }
+
     public List<PipelineStepDTO> parseSteps(String stepsConfig) throws Exception {
         if (stepsConfig == null || stepsConfig.trim().isEmpty()) {
             return Collections.emptyList();

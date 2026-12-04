@@ -9,6 +9,8 @@ import com.opsflow.integration.pipeline.PipelineTemplateVariableChecker;
 import com.opsflow.dao.mapper.PipelineTemplateMapper;
 import com.opsflow.dao.model.PipelineTemplate;
 import com.opsflow.service.PipelineTemplateService;
+import com.opsflow.service.reference.ResourceDeletionGuard;
+import com.opsflow.spi.ResourceReferenceChecker;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -28,6 +30,9 @@ public class PipelineTemplateServiceImpl implements PipelineTemplateService {
 
     @Autowired
     private PipelineTemplateMapper pipelineTemplateMapper;
+
+    @Autowired
+    private ResourceDeletionGuard deletionGuard;
 
     @Override
     public PipelineTemplateDTO create(PipelineTemplateDTO request) {
@@ -81,6 +86,8 @@ public class PipelineTemplateServiceImpl implements PipelineTemplateService {
 
     @Override
     public boolean delete(Long id) {
+        // 被步骤引用时拒绝：否则构建会悄悄改用步骤里缓存的旧正文或仓库里的文件
+        deletionGuard.assertDeletable(ResourceReferenceChecker.PIPELINE_ITEM_TEMPLATE, id);
         return pipelineTemplateMapper.deleteById(id) > 0;
     }
 

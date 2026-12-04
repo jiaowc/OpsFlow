@@ -19,12 +19,14 @@ OpsFlowI18n.register({
         'projects.msg.selectUsers': '请勾选要添加的用户',
         'projects.msg.removeConfirm': '确定移除该成员吗？',
         'projects.msg.removeFailed': '移除失败',
+        'projects.msg.roleUpdated': '已更新成员角色',
+        'projects.msg.selfDemoteConfirm': '把自己改为「{role}」后，你将不能再管理这个项目的成员和设置。确定修改吗？',
         'projects.role.admin': '项目管理员',
         'projects.role.developer': '开发',
         'projects.role.viewer': '只读',
         'projects.members.title': '项目成员',
         // dashboard.html 静态文案
-        'projects.page.subtitle': '项目是服务、流水线、上线任务的隔离边界；成员角色决定可执行的操作',
+        'projects.page.subtitle': '项目是服务和流水线的隔离边界；成员角色决定可执行的操作',
         'projects.table.myRole': '我的角色',
         'projects.table.services': '服务'
     },
@@ -47,12 +49,14 @@ OpsFlowI18n.register({
         'projects.msg.selectUsers': 'Select the users to add',
         'projects.msg.removeConfirm': 'Remove this member?',
         'projects.msg.removeFailed': 'Failed to remove',
+        'projects.msg.roleUpdated': 'Member role updated',
+        'projects.msg.selfDemoteConfirm': 'After changing yourself to "{role}", you can no longer manage this project\'s members and settings. Continue?',
         'projects.role.admin': 'Project admin',
         'projects.role.developer': 'Developer',
         'projects.role.viewer': 'Viewer',
         'projects.members.title': 'Project members',
         // dashboard.html 静态文案
-        'projects.page.subtitle': 'Projects isolate services, pipelines and deploy tasks; member roles decide what each member can do',
+        'projects.page.subtitle': 'Projects isolate services and pipelines; member roles decide what each member can do',
         'projects.table.myRole': 'My role',
         'projects.table.services': 'Services'
     }

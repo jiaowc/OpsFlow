@@ -22,25 +22,27 @@ function normalizeNodeWorkDir(workDir) {
     return workDir;
 }
 
+const NODE_LIST_COLUMNS = 8;
+
 // 加载节点列表
 async function loadNodes() {
     const nodeList = document.getElementById('nodeList');
     if (!nodeList) return;
     
+    // 空数组照常显示空表、失败显示原因，不拿下拉框用的缓存 mockNodes 充数；拿到结果顺手更新缓存
     try {
         const response = await fetch('/api/node/list');
-        if (response.ok) {
-            const nodes = await response.json();
-            if (nodes && nodes.length > 0) {
-                renderNodeList(nodes);
-                return;
-            }
+        if (!response.ok) {
+            renderListLoadFailed(nodeList, NODE_LIST_COLUMNS, await handleApiError(response));
+            return;
         }
+        const nodes = await response.json();
+        mockNodes = Array.isArray(nodes) ? nodes : [];
+        renderNodeList(mockNodes);
     } catch (error) {
         console.error('Load nodes error:', error);
+        renderListLoadFailed(nodeList, NODE_LIST_COLUMNS, error.message);
     }
-    
-    renderNodeList(mockNodes);
 }
 
 function renderNodeList(nodes) {
@@ -81,7 +83,7 @@ function renderNodeRowActionsHtml(node) {
     const id = Number(node.id);
     const canCheck = node.nodeType === 'build' || node.nodeType === 'deploy';
     const checkHtml = canCheck
-        ? `<button class="btn-secondary" onclick="checkNodeEnvironment(${id}, ${escapeHtml(JSON.stringify(node.name || ''))}, ${escapeHtml(JSON.stringify(node.nodeType || ''))})">${escapeHtml(t('nodes.check.button'))}</button>`
+        ? `<button class="btn-secondary" title="${escapeHtml(t('nodes.check.buttonTitle'))}" onclick="checkNodeEnvironment(${id}, ${escapeHtml(JSON.stringify(node.name || ''))}, ${escapeHtml(JSON.stringify(node.nodeType || ''))})">${escapeHtml(t('nodes.check.button'))}</button>`
         : '';
     return `<div class="table-actions">
         ${/* html-safe: 上面已转义 */ checkHtml}
@@ -219,8 +221,7 @@ function showCreateNodeModal() {
                 await refreshGlobalNodes();
                 closeModal();
             } else {
-                const errorText = await response.text();
-                notify((t('common.createFailed') + ': ') + errorText);
+                notify((t('common.createFailed') + ': ') + await handleApiError(response));
             }
         } catch (error) {
             notify((t('common.createFailed') + ': ') + error.message);
@@ -379,8 +380,7 @@ async function editNode(id) {
                     await refreshGlobalNodes();
                     closeModal();
                 } else {
-                    const errorText = await response.text();
-                    notify((t('nodes.msg.updateFailed') + ': ') + errorText);
+                    notify((t('nodes.msg.updateFailed') + ': ') + await handleApiError(response));
                 }
             } catch (error) {
                 notify((t('nodes.msg.updateFailed') + ': ') + error.message);
@@ -540,13 +540,15 @@ async function deleteNode(id) {
         const response = await fetch(`/api/node/${id}`, { method: 'DELETE' });
         if (response.ok) {
             notify(t('common.deleteOk'));
-            loadNodes();
-            loadNodesForSelect();
+            // loadNodes 会顺手更新缓存
+            await loadNodes();
             // 刷新全局节点列表，以便Pipeline模态框中的节点列表也更新
             await refreshGlobalNodes();
+        } else {
+            notify(t('common.deleteFailed') + ': ' + await handleApiError(response), 'error');
         }
     } catch (error) {
-        notify(t('common.deleteFailed'));
+        notify(t('common.deleteFailed') + ': ' + error.message, 'error');
     }
 }
 

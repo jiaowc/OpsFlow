@@ -1,5 +1,6 @@
 package com.opsflow.web.controller;
 
+import com.opsflow.integration.git.GitRepoUrlPolicy;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.opsflow.common.exception.NotFoundException;
@@ -7,13 +8,17 @@ import com.opsflow.api.dto.GitRefBatchRequest;
 import com.opsflow.api.dto.ServiceDTO;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.common.util.RequiredFields;
+import com.opsflow.common.util.UserDisplayName;
 import com.opsflow.dao.mapper.ComponentMapper;
 import com.opsflow.dao.mapper.ServiceMapper;
 import com.opsflow.dao.mapper.UserMapper;
 import com.opsflow.dao.model.Component;
 import com.opsflow.dao.model.Service;
 import com.opsflow.dao.model.User;
+import com.opsflow.service.PermissionService;
 import com.opsflow.service.ProjectAccessService;
+import com.opsflow.service.reference.ResourceDeletionGuard;
+import com.opsflow.spi.ResourceReferenceChecker;
 import com.opsflow.dao.mapper.ProjectMapper;
 import com.opsflow.dao.model.Project;
 import com.opsflow.service.ServiceGitRefService;
@@ -30,6 +35,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import com.opsflow.web.security.RequiresPermission;
+import com.opsflow.web.security.SessionPermissionResolver;
+
+import javax.servlet.http.HttpSession;
 
 /**
  * 服务管理控制器
@@ -51,10 +59,19 @@ public class ServiceController {
     private ProjectAccessService projectAccessService;
 
     @Autowired
+    private ResourceDeletionGuard deletionGuard;
+
+    @Autowired
     private ProjectMapper projectMapper;
 
     @Autowired
     private UserMapper userMapper;
+
+    @Autowired
+    private PermissionService permissionService;
+
+    @Autowired
+    private SessionPermissionResolver sessionPermissionResolver;
 
     /**
      * 创建服务
@@ -148,24 +165,50 @@ public class ServiceController {
     }
 
     /**
-     * 根据 Git 仓库地址获取分支或 Tag 列表
+     * 获取分支或 Tag 列表。
+     * <ul>
+     *   <li>传 {@code serviceId}（推荐）：校验能查看该服务所属项目，仓库地址和 Git 组件取自服务，忽略其他参数；</li>
+     *   <li>只传 {@code gitRepo}（新建、编辑服务时预览）：需要「服务管理」权限，必须指定 {@code componentId}，
+     *       且仓库地址与组件地址一致，组件凭据不会发给组件以外的主机。</li>
+     * </ul>
      */
     @RequiresPermission({"service:view", "pipeline:view", "pipeline:run"})
     @GetMapping("/git/refs")
-    public List<String> listGitRefs(@RequestParam String gitRepo,
+    public List<String> listGitRefs(@RequestParam(required = false) Long serviceId,
+                                    @RequestParam(required = false) String gitRepo,
                                     @RequestParam(defaultValue = "branch") String type,
-                                    @RequestParam(required = false) Long componentId) {
-        return serviceGitRefService.listRefs(gitRepo, type, componentId);
+                                    @RequestParam(required = false) Long componentId,
+                                    HttpSession session) {
+        if (serviceId != null) {
+            return serviceGitRefService.listRefsForService(serviceId, type);
+        }
+        if (!StringUtils.hasText(gitRepo)) {
+            throw new BusinessException("请传 serviceId");
+        }
+        if (componentId == null) {
+            throw new BusinessException("按仓库地址查询分支时必须指定 Git 组件（componentId），或改传 serviceId");
+        }
+        List<String> permissions = sessionPermissionResolver.resolvePermissions(session);
+        if (!permissionService.hasAnyPermission(permissions, "service:manage")) {
+            throw new BusinessException("按仓库地址查询分支需要「服务管理」权限，请改传 serviceId");
+        }
+        return serviceGitRefService.listRefsForRepo(gitRepo, type, componentId);
     }
 
     /**
-     * 批量获取 Git 引用（同仓库去重后由服务端缓存加速）
+     * 批量获取分支或 Tag（同一服务同一类型去重，由服务端缓存加速）。
+     * 每一项必须传 {@code serviceId}；当前用户看不到的服务、不存在的服务不返回，不整体报错。
      */
     @RequiresPermission({"service:view", "pipeline:view", "pipeline:run"})
     @PostMapping("/git/refs/batch")
     public Map<String, List<String>> listGitRefsBatch(@RequestBody GitRefBatchRequest request) {
         if (request == null || request.getQueries() == null) {
             return new HashMap<>();
+        }
+        for (GitRefBatchRequest.GitRefQuery query : request.getQueries()) {
+            if (query != null && query.getServiceId() == null) {
+                throw new BusinessException("批量查询分支请为每一项传 serviceId，不再支持只传仓库地址");
+            }
         }
         return serviceGitRefService.listRefsBatch(request.getQueries());
     }
@@ -205,6 +248,8 @@ public class ServiceController {
     @DeleteMapping("/{id}")
     public boolean deleteService(@PathVariable Long id) {
         projectAccessService.assertCanOperateService(id);
+        // 跑过任务的服务不能删：删掉后历史任务、重建、回滚都会悬空，不再使用的改为禁用
+        deletionGuard.assertDeletable(ResourceReferenceChecker.SERVICE, id);
         return serviceMapper.deleteById(id) > 0;
     }
 
@@ -272,6 +317,7 @@ public class ServiceController {
             if (!resolved.isSuccess()) {
                 throw new BusinessException(resolved.getErrorMessage());
             }
+            GitRepoUrlPolicy.assertAllowed(resolved.getGitRepo());
             service.setComponentId(request.getComponentId());
             service.setGitRepoPath(repoPath.trim());
             service.setGitRepo(resolved.getGitRepo());
@@ -279,7 +325,12 @@ public class ServiceController {
         }
 
         if (request.getGitRepo() != null) {
-            service.setGitRepo(request.getGitRepo().trim());
+            String gitRepo = request.getGitRepo().trim();
+            // 只接受 http(s)、ssh、git@host:path：- 开头会被 git 当成参数，file:// 和本地路径能读本机别的仓库
+            if (!gitRepo.isEmpty()) {
+                GitRepoUrlPolicy.assertAllowed(gitRepo);
+            }
+            service.setGitRepo(gitRepo);
             service.setComponentId(null);
             service.setGitRepoPath(request.getGitRepoPath());
         }
@@ -315,11 +366,7 @@ public class ServiceController {
     }
 
     private String displayName(User user) {
-        if (user == null) {
-            return null;
-        }
-        return user.getRealName() != null && !user.getRealName().trim().isEmpty()
-                ? user.getRealName().trim() + "(" + user.getUsername() + ")" : user.getUsername();
+        return UserDisplayName.of(user);
     }
 
     private String resolveUniqueServiceCode(String name) {

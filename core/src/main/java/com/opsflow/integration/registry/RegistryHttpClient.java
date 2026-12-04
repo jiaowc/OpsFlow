@@ -1,6 +1,7 @@
 package com.opsflow.integration.registry;
 
 import lombok.Getter;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.net.URI;
@@ -21,17 +22,44 @@ import java.util.Optional;
 @org.springframework.stereotype.Component
 public class RegistryHttpClient {
 
+    /** 列表接口默认最多翻的页数 */
+    public static final int DEFAULT_LIST_MAX_PAGES = 10;
+    /** 列表接口默认的总耗时预算（毫秒） */
+    public static final long DEFAULT_LIST_TIMEOUT_MS = 20000;
+
     private final HttpClient client;
     private final Duration readTimeout;
+    private final int listMaxPages;
+    private final long listTimeoutMs;
 
+    @Autowired
     public RegistryHttpClient(
             @Value("${opsflow.registry.connect-timeout-ms:5000}") long connectTimeoutMs,
-            @Value("${opsflow.registry.read-timeout-ms:30000}") long readTimeoutMs) {
+            @Value("${opsflow.registry.read-timeout-ms:30000}") long readTimeoutMs,
+            @Value("${opsflow.registry.list-max-pages:" + DEFAULT_LIST_MAX_PAGES + "}") int listMaxPages,
+            @Value("${opsflow.registry.list-timeout-ms:" + DEFAULT_LIST_TIMEOUT_MS + "}") long listTimeoutMs) {
         this.client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(connectTimeoutMs))
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
         this.readTimeout = Duration.ofMillis(readTimeoutMs);
+        this.listMaxPages = Math.max(1, listMaxPages);
+        this.listTimeoutMs = Math.max(1, listTimeoutMs);
+    }
+
+    /** 列表翻页用默认上限 */
+    public RegistryHttpClient(long connectTimeoutMs, long readTimeoutMs) {
+        this(connectTimeoutMs, readTimeoutMs, DEFAULT_LIST_MAX_PAGES, DEFAULT_LIST_TIMEOUT_MS);
+    }
+
+    /** 一次列表查询最多翻几页（opsflow.registry.list-max-pages） */
+    public int getListMaxPages() {
+        return listMaxPages;
+    }
+
+    /** 一次列表查询的总耗时预算，毫秒（opsflow.registry.list-timeout-ms） */
+    public long getListTimeoutMs() {
+        return listTimeoutMs;
     }
 
     public Response get(String url, Map<String, String> headers) {

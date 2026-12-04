@@ -59,6 +59,11 @@ class PipelineRebuildParamsTest {
         when(support.configuredBranch(latest)).thenReturn("main");
         when(support.parseBuildParamMap(any())).thenAnswer(inv -> new PipelineJobSupport().parseBuildParamMap(inv.getArgument(0)));
         pipelineType("cicd");
+        // 环境要存在：环境已删除时重建会直接拒绝
+        com.opsflow.dao.model.Env env = new com.opsflow.dao.model.Env();
+        env.setId(10L);
+        env.setEnvType("nonprod");
+        when(MockInjector.<com.opsflow.dao.mapper.EnvMapper>field(rebuild, "envMapper").selectById(10L)).thenReturn(env);
     }
 
     private void pipelineType(String type) {
@@ -66,6 +71,7 @@ class PipelineRebuildParamsTest {
         Pipeline pipeline = new Pipeline();
         pipeline.setId(5L);
         pipeline.setPipelineType(type);
+        pipeline.setStatus(1);
         when(mapper.selectById(5L)).thenReturn(pipeline);
     }
 

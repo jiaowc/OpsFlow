@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.opsflow.dao.model.AuditLog;
 import com.opsflow.service.AuditLogService;
+import com.opsflow.web.security.ClientIpResolver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -55,6 +56,9 @@ public class AuditLogInterceptor implements HandlerInterceptor {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private ClientIpResolver clientIpResolver;
+
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         if (!AuditActionResolver.shouldAudit(request.getMethod(), request.getRequestURI())) {
@@ -98,7 +102,7 @@ public class AuditLogInterceptor implements HandlerInterceptor {
             String message = error != null ? String.valueOf(error) : (ex != null ? ex.getMessage() : defaultError(status));
             log.setErrorMessage(truncate(message, ERROR_MAX));
         }
-        log.setClientIp(resolveClientIp(request));
+        log.setClientIp(truncate(clientIpResolver.resolve(request), 64));
         log.setDurationMs(System.currentTimeMillis() - (Long) start);
         auditLogService.record(log);
     }
@@ -197,18 +201,6 @@ public class AuditLogInterceptor implements HandlerInterceptor {
         } else if (node.isArray()) {
             node.forEach(child -> mask(child, authPath));
         }
-    }
-
-    private String resolveClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (StringUtils.hasText(forwarded)) {
-            return truncate(forwarded.split(",")[0].trim(), 64);
-        }
-        String realIp = request.getHeader("X-Real-IP");
-        if (StringUtils.hasText(realIp)) {
-            return truncate(realIp.trim(), 64);
-        }
-        return truncate(request.getRemoteAddr(), 64);
     }
 
     private String defaultError(int status) {

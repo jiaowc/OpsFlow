@@ -17,6 +17,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -139,7 +140,7 @@ class RegistryV2ProviderTest {
         assertEquals("连接成功（匿名访问）（HTTP 200）", provider.testConnection(component).get("message"));
 
         server.on("GET", "/v2/", new Reply(401, "{}").header("WWW-Authenticate", "Basic realm=\"x\""));
-        assertEquals("仓库要求认证，请关联钥匙串（HTTP 401）", provider.testConnection(component).get("message"));
+        assertEquals("仓库要求认证，请关联凭据（HTTP 401）", provider.testConnection(component).get("message"));
 
         server.on("GET", "/v2/", new Reply(404, "nope"));
         assertTrue(String.valueOf(provider.testConnection(component).get("message")).contains("不是 Docker Registry v2"));
@@ -162,5 +163,86 @@ class RegistryV2ProviderTest {
         assertEquals("https://auth.docker.io/token", params.get("realm"));
         assertEquals("registry.docker.io", params.get("service"));
         assertEquals("repository:a/b:pull", params.get("scope"));
+    }
+
+    // ---- 翻页：先取完所有页再排序截断；页数有上限；查询失败报错 ----
+
+    /** 第 i 页（从 0 开始）的地址；第一页兼容修复前按 maxTags 拼的 n= */
+    private String tagsPage(int i) {
+        return i == 0 ? "/v2/team/app/tags/list?n=1000" : "/v2/team/app/tags/list?n=1000&last=p" + i;
+    }
+
+    /** 按字典序（= 时间先后）分 pages 页返回时间戳 tag，每页两个；第 i 页是第 2024+i 年的 */
+    private void timestampPages(int pages) {
+        for (int i = 0; i < pages; i++) {
+            int year = 2024 + i;
+            Reply reply = new Reply(200, "{\"tags\":[\"" + year + "0101000000\",\"" + year + "0102000000\"]}");
+            if (i + 1 < pages) {
+                reply.header("Link", "<" + tagsPage(i + 1) + ">; rel=\"next\"");
+            }
+            server.on("GET", tagsPage(i), reply);
+            if (i == 0) {
+                server.on("GET", "/v2/team/app/tags/list?n=2", reply);
+            }
+        }
+    }
+
+    private long tagRequests() {
+        return server.requests().stream().filter(r -> r.pathAndQuery.startsWith("/v2/team/app/tags/list")).count();
+    }
+
+    /** 结果是否标了「列表不完整」；修复前返回普通 List，没有这个标记 */
+    private static boolean truncated(List<String> tags) {
+        try {
+            return (Boolean) tags.getClass().getMethod("isTruncated").invoke(tags);
+        } catch (ReflectiveOperationException e) {
+            return false;
+        }
+    }
+
+    @Test
+    void 超过返回上限时取完所有页_返回最新的而不是最旧的() {
+        when(authResolver.resolve(any())).thenReturn(new ResolvedAuth());
+        ReflectionTestUtils.setField(provider, "maxTags", 2);
+        timestampPages(3);
+        List<String> tags = provider.listTags(provider.connect(component), "team", "app");
+        assertEquals(Arrays.asList("20260102000000", "20260101000000"), tags);
+        assertFalse(truncated(tags), "只是按返回上限截掉了旧的，不算列表不完整");
+    }
+
+    @Test
+    void 页数到上限就停_结果标记为不完整() {
+        when(authResolver.resolve(any())).thenReturn(new ResolvedAuth());
+        timestampPages(12);
+        List<String> tags = provider.listTags(provider.connect(component), "team", "app");
+        assertEquals(10, tagRequests(), "默认最多翻 10 页");
+        assertEquals(20, tags.size());
+        assertTrue(truncated(tags));
+    }
+
+    @Test
+    void 第一页请求失败时报错_不再当成没有版本() {
+        when(authResolver.resolve(any())).thenReturn(new ResolvedAuth());
+        server.on("GET", "/v2/team/app/tags/list?n=1000", new Reply(500, "boom"));
+        RegistryConnection conn = provider.connect(component);
+        RegistryException e = assertThrows(RegistryException.class, () -> provider.listTags(conn, "team", "app"));
+        assertTrue(e.getMessage().contains("500"), e.getMessage());
+    }
+
+    @Test
+    void 对照_仓库不存在时返回空列表() {
+        when(authResolver.resolve(any())).thenReturn(new ResolvedAuth());
+        assertEquals(new ArrayList<String>(), provider.listTags(provider.connect(component), "team", "nope"));
+    }
+
+    @Test
+    void 后面的页失败时返回已取到的部分并标记不完整() {
+        when(authResolver.resolve(any())).thenReturn(new ResolvedAuth());
+        server.on("GET", "/v2/team/app/tags/list?n=1000", new Reply(200, "{\"tags\":[\"20240101000000\"]}")
+                .header("Link", "<" + tagsPage(1) + ">; rel=\"next\""));
+        server.on("GET", tagsPage(1), new Reply(502, "bad gateway"));
+        List<String> tags = provider.listTags(provider.connect(component), "team", "app");
+        assertEquals(Arrays.asList("20240101000000"), tags);
+        assertTrue(truncated(tags));
     }
 }

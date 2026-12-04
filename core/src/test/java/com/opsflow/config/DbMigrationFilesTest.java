@@ -79,7 +79,7 @@ class DbMigrationFilesTest {
         while (inserts.find()) {
             actual.add(inserts.group(1));
         }
-        assertEquals(allowed, actual, "V2 只带产品默认数据，不能混入集群/环境/节点/服务/钥匙串等环境相关的表");
+        assertEquals(allowed, actual, "V2 只带产品默认数据，不能混入集群/环境/节点/服务/凭据等环境相关的表");
     }
 
     @Test
@@ -145,5 +145,23 @@ class DbMigrationFilesTest {
         }
         assertEquals(legacy, converted, "V3 应该正好覆盖基线里排序规则不是 utf8mb4_unicode_ci 的表");
         assertEquals(4, converted.size());
+    }
+
+    @Test
+    void copyWordingMigrationOnlyRewritesUntouchedSeedValues() throws Exception {
+        // V11 只改文案：每条都是 UPDATE ... WHERE code = ... AND <列> = <种子原值>，用户改过的行不动；原值必须真的出自 V2 / V6
+        String sql = read(migrations().get(11));
+        String seeds = read(migrations().get(2)) + read(migrations().get(6));
+        assertFalse(Pattern.compile("(?mi)^\\s*(INSERT|DELETE|DROP|ALTER|CREATE)\\b").matcher(sql).find(), "V11 只应包含 UPDATE");
+        Matcher updates = Pattern.compile("(?s)UPDATE `permission` SET `(\\w+)` = '([^']*)'.*?WHERE `code` = '([^']+)' AND `(\\w+)` = '([^']*)';")
+                .matcher(sql);
+        Set<String> codes = new HashSet<>();
+        while (updates.find()) {
+            assertEquals(updates.group(1), updates.group(4), "只能在仍是原值时改同一列: " + updates.group());
+            assertTrue(seeds.contains("'" + updates.group(5) + "'"), "WHERE 里的原值应出自 V2 / V6 的种子数据: " + updates.group(5));
+            assertFalse(updates.group(2).contains("商业版"), "新文案不能再出现「商业版」");
+            codes.add(updates.group(3));
+        }
+        assertEquals(new HashSet<>(Arrays.asList("pipeline:run:prod", "credential:manage")), codes);
     }
 }

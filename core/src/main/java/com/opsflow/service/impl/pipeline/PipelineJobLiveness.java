@@ -103,7 +103,9 @@ public class PipelineJobLiveness {
         if (!BuildStatus.BUILDING.equals(job.getStatus()) && !BuildStatus.DEPLOYING.equals(job.getStatus())) {
             return;
         }
-        if (pipelineJobDispatcher.isQueued(job.getId())) {
+        // 已提交给调度器（排队中，或刚出队、执行线程还没 markActive）：交给执行线程，不能按「创建但未执行」回收。
+        // 已 markActive 的仍走下面的心跳超时判断，挂死的任务照样回收。
+        if (pipelineJobDispatcher.isActive(job.getId()) && !activeRunningJobIds.contains(job.getId())) {
             return;
         }
 

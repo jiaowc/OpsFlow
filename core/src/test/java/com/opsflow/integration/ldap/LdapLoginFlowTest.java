@@ -115,14 +115,21 @@ class LdapLoginFlowTest {
 
         controller = new AuthController();
         ReflectionTestUtils.setField(controller, "userMapper", userMapper);
-        ReflectionTestUtils.setField(controller, "permissionService", permissionService);
         ReflectionTestUtils.setField(controller, "loginAttemptGuard", guard);
         ReflectionTestUtils.setField(controller, "sessionPermissionResolver", mock(SessionPermissionResolver.class));
         LoginSessionBinder binder = new LoginSessionBinder();
         ReflectionTestUtils.setField(binder, "sessionPermissionResolver", mock(SessionPermissionResolver.class));
-        ReflectionTestUtils.setField(controller, "loginSessionBinder", binder);
+        com.opsflow.web.security.SessionAccountChecker checker = new com.opsflow.web.security.SessionAccountChecker();
+        ReflectionTestUtils.setField(checker, "userMapper", userMapper);
+        ReflectionTestUtils.setField(binder, "sessionAccountChecker", checker);
+        ReflectionTestUtils.setField(controller, "sessionAccountChecker", checker);
         // 两步验证策略默认关闭，不影响这里的 LDAP 登录流程
         ReflectionTestUtils.setField(controller, "twoFactorService", new com.opsflow.service.impl.TwoFactorTestSupport().service);
+        com.opsflow.web.security.TwoFactorLoginGate gate = new com.opsflow.web.security.TwoFactorLoginGate();
+        ReflectionTestUtils.setField(gate, "permissionService", permissionService);
+        ReflectionTestUtils.setField(gate, "loginSessionBinder", binder);
+        ReflectionTestUtils.setField(gate, "twoFactorService", ReflectionTestUtils.getField(controller, "twoFactorService"));
+        ReflectionTestUtils.setField(controller, "twoFactorLoginGate", gate);
         ReflectionTestUtils.setField(controller, "ldapLoginService", loginService);
 
         enableLdap(ldap.ldapUrl());

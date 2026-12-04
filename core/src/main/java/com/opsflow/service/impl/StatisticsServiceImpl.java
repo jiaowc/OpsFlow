@@ -31,7 +31,6 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -210,12 +209,7 @@ public class StatisticsServiceImpl implements StatisticsService {
             items.add(toJobItem(job));
         }
 
-        items.sort(Comparator.comparing(StatisticsOverviewDTO.RecentItem::getTimeText,
-                Comparator.nullsLast(Comparator.reverseOrder())));
-        if (items.size() > limit) {
-            return items.subList(0, limit);
-        }
-        return items;
+        return StatisticsOverviewDTO.sortAndTrimRecent(items, limit);
     }
 
     private List<StatisticsOverviewDTO.ViewShortcut> listViewShortcuts() {
@@ -245,17 +239,15 @@ public class StatisticsServiceImpl implements StatisticsService {
         String envName = resolveEnvName(job.getEnvId());
         item.setMeta(serviceName + " / " + envName + (StringUtils.hasText(job.getBranch()) ? " / " + job.getBranch() : ""));
         item.setStatus(normalizeStatus(job.getStatus()));
-        item.setTimeText(formatTime(job.getUpdateTime() != null ? job.getUpdateTime() : job.getCreateTime()));
+        LocalDateTime time = job.getUpdateTime() != null ? job.getUpdateTime() : job.getCreateTime();
+        item.setTimeText(formatTime(time));
+        item.setSortTime(time);
         item.setLinkSection("pipeline");
         return item;
     }
 
     private Set<Long> resolveAllowedEnvIds() {
-        if (pipelineViewService.canAccessAllViews()) {
-            return null; // null = 不限制
-        }
-        Set<Long> envIds = pipelineViewService.listAccessibleEnvIds();
-        return envIds != null ? envIds : Collections.emptySet();
+        return PipelineViewService.allowedEnvIds(pipelineViewService); // null = 不限制
     }
 
     private void applyEnvFilter(QueryWrapper<BuildJob> wrapper, Set<Long> allowedEnvIds) {

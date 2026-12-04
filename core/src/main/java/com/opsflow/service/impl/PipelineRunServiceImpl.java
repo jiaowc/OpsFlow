@@ -268,6 +268,7 @@ public class PipelineRunServiceImpl implements PipelineRunService {
         buildJob.setUpdateTime(LocalDateTime.now());
 
         Long anchorJobId = support.resolveAnchorJob(buildJob).getId();
+        assertNoOtherTaskInGroup(anchorJobId, taskName, request);
         // 必须在改分组字段之前取：改完后同一事务里再按分组条件查也能查到，但这里直接复用
         Long latestJobId = support.resolveLatestJobInGroup(buildJob).getId();
         List<BuildJob> groupJobs = support.listJobsInGroup(buildJob);
@@ -322,6 +323,22 @@ public class PipelineRunServiceImpl implements PipelineRunService {
         pipelineWebhookTriggerMapper.delete(new LambdaQueryWrapper<PipelineWebhookTrigger>()
                 .eq(PipelineWebhookTrigger::getAnchorJobId, anchorJobId));
         return true;
+    }
+
+    /**
+     * 编辑后的分组（任务名 + 服务 + 环境 + 模版）已经是另一个任务时拒绝：
+     * 合并两组历史不可逆，推送构建开关还会留在旧锚点上，页面看不到也关不掉。
+     */
+    private void assertNoOtherTaskInGroup(Long anchorJobId, String taskName, BuildRequest request) {
+        BuildJob probe = new BuildJob();
+        probe.setTaskName(taskName);
+        probe.setServiceId(request.getServiceId());
+        probe.setEnvId(request.getEnvId());
+        probe.setPipelineTemplateId(request.getPipelineTemplateId());
+        Long targetAnchorId = support.resolveAnchorJob(probe).getId();
+        if (targetAnchorId != null && !targetAnchorId.equals(anchorJobId)) {
+            throw new BusinessException("已有相同的任务「" + taskName + "」（服务、环境、流水线模版都相同），请换一个任务名");
+        }
     }
 
     private void validateUpdateRequest(BuildRequest request) {

@@ -51,7 +51,6 @@ public class RegistryV2Provider implements ImageRegistryProvider {
             "application/vnd.docker.distribution.manifest.v1+prettyjws");
 
     private static final Pattern CHALLENGE_PARAM = Pattern.compile("(\\w+)=\"([^\"]*)\"");
-    private static final Pattern LINK_NEXT = Pattern.compile("<([^>]+)>\\s*;\\s*rel=\"?next\"?");
     /** OpsFlow 生成的 tag 以 yyyyMMddHHmmss 时间戳开头或结尾 */
     private static final Pattern TIMESTAMP = Pattern.compile("(\\d{14})");
 
@@ -123,7 +122,7 @@ public class RegistryV2Provider implements ImageRegistryProvider {
             } else if (response.getStatus() == 401) {
                 fail(result, connection.hasCredentials()
                         ? "认证失败，请检查用户名和密码/Token（HTTP 401）"
-                        : "仓库要求认证，请关联钥匙串（HTTP 401）");
+                        : "仓库要求认证，请关联凭据（HTTP 401）");
             } else if (response.getStatus() == 404) {
                 fail(result, "地址不是 Docker Registry v2（/v2/ 返回 404），请检查组件地址");
             } else {
@@ -151,6 +150,14 @@ public class RegistryV2Provider implements ImageRegistryProvider {
         }
     }
 
+    /** tags/list 每页条数（规范允许仓库返回更少，照 Link 头继续翻） */
+    static final int TAGS_PAGE_SIZE = 1000;
+
+    /**
+     * 仓库按字典序返回 tag，OpsFlow 的时间戳 tag 字典序就是时间先后，第一页是最旧的：
+     * 先把所有页取完（受翻页上限保护），再排序，最后截取最新的 maxTags 个。
+     * 翻页到上限时缺的正好是最新的那些，结果用 {@link PartialList} 标明没取全。
+     */
     @Override
     public List<String> listTags(RegistryConnection connection, String namespace, String repository) {
         String path = joinPath(namespace, repository);
@@ -158,33 +165,27 @@ public class RegistryV2Provider implements ImageRegistryProvider {
             return Collections.emptyList();
         }
         String scope = "repository:" + path + ":pull";
-        Set<String> tags = new LinkedHashSet<>();
-        String url = connection.getBaseUrl() + "/v2/" + path + "/tags/list?n=" + Math.min(maxTags, 1000);
-        try {
-            while (url != null && tags.size() < maxTags) {
-                RegistryHttpClient.Response response = authorized(connection, "GET", url, scope);
-                if (!response.isSuccess() || response.getBody() == null) {
-                    if (tags.isEmpty()) {
-                        log.warn("获取镜像标签失败: {} HTTP {}", path, response.getStatus());
-                    }
-                    break;
-                }
-                JsonNode tagNode = objectMapper.readTree(response.getBody()).path("tags");
-                if (tagNode.isArray()) {
-                    tagNode.forEach(t -> {
-                        if (t.isTextual() && !t.asText().trim().isEmpty()) {
-                            tags.add(t.asText().trim());
-                        }
-                    });
-                }
-                url = nextPage(connection.getBaseUrl(), response);
-            }
-        } catch (Exception e) {
-            log.error("获取镜像标签列表失败: {}", path, e);
-        }
-        List<String> sorted = new ArrayList<>(tags);
+        List<String> fetched = PagedFetcher.fetchAll("镜像标签 " + path,
+                connection.getBaseUrl() + "/v2/" + path + "/tags/list?n=" + TAGS_PAGE_SIZE, connection.getBaseUrl(),
+                url -> authorized(connection, "GET", url, scope), this::parseTags,
+                http.getListMaxPages(), http.getListTimeoutMs(), null);
+        List<String> sorted = new ArrayList<>(new LinkedHashSet<>(fetched));
         sorted.sort(TAG_ORDER);
-        return sorted.size() > maxTags ? sorted.subList(0, maxTags) : sorted;
+        return PartialList.sameCompleteness(fetched,
+                sorted.size() > maxTags ? new ArrayList<>(sorted.subList(0, maxTags)) : sorted);
+    }
+
+    private List<String> parseTags(RegistryHttpClient.Response response) throws java.io.IOException {
+        List<String> tags = new ArrayList<>();
+        JsonNode tagNode = objectMapper.readTree(response.getBody()).path("tags");
+        if (tagNode.isArray()) {
+            tagNode.forEach(t -> {
+                if (t.isTextual() && !t.asText().trim().isEmpty()) {
+                    tags.add(t.asText().trim());
+                }
+            });
+        }
+        return tags;
     }
 
     /**
@@ -298,16 +299,7 @@ public class RegistryV2Provider implements ImageRegistryProvider {
 
     /** Link: </v2/x/tags/list?n=100&last=b>; rel="next"，相对地址补上 API 根地址 */
     static String nextPage(String baseUrl, RegistryHttpClient.Response response) {
-        Optional<String> link = response.header("Link");
-        if (!link.isPresent()) {
-            return null;
-        }
-        Matcher matcher = LINK_NEXT.matcher(link.get());
-        if (!matcher.find()) {
-            return null;
-        }
-        String next = matcher.group(1);
-        return next.startsWith("http") ? next : baseUrl + next;
+        return PagedFetcher.nextPage(baseUrl, response);
     }
 
     private static String joinPath(String namespace, String repository) {

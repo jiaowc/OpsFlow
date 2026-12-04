@@ -67,6 +67,24 @@ class LoginAttemptGuardTest {
         assertTrue(guard.lockedSeconds("  ") > 0, "null 和空白用户名共用同一个计数");
     }
 
+    @Test
+    void floodingWithOtherNamesDoesNotUnlockLockedAccount() {
+        fail("admin", 5);
+        for (int i = 0; i < 10000; i++) {
+            guard.recordFailure("flood-" + i);
+        }
+        assertTrue(guard.lockedSeconds("admin") > 0, "记录满了也不能清掉仍在锁定期内的账号（BP-02）");
+    }
+
+    @Test
+    void newNameCanStillBeLockedWhenTableIsFull() {
+        for (int i = 0; i < 10000; i++) {
+            guard.recordFailure("flood-" + i);
+        }
+        fail("victim", 5);
+        assertTrue(guard.lockedSeconds("victim") > 0, "记录满了以后新账号照样计数、照样锁定");
+    }
+
     @SuppressWarnings("unchecked")
     private void expireLock(String username) {
         Map<String, Object> attempts = (Map<String, Object>) ReflectionTestUtils.getField(guard, "attempts");

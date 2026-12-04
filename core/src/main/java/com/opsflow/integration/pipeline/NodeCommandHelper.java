@@ -94,7 +94,9 @@ public class NodeCommandHelper {
                 result = CommandResult.fromSsh(sshClient.execute(node, remoteCommand,
                     commandTimeoutMs + REMOTE_TIMEOUT_GRACE_MS, lineListener, keepHead, keepTail));
             } else {
-                log.warn("{}节点不存在: {}", nodeKind, nodeId);
+                // 配置了节点但节点已被删除：不能和「没配节点」一样改在平台本机执行
+                log.warn("{}节点已被删除，不在本机执行: nodeId={}", nodeKind, nodeId);
+                return CommandResult.fromSsh(SshCommandResult.fail(deletedNodeMessage(nodeKind, nodeId)));
             }
         }
         if (result == null) {
@@ -106,6 +108,10 @@ public class NodeCommandHelper {
             result.setErrorMessage(abbreviateError(result.getErrorMessage()));
         }
         return result;
+    }
+
+    static String deletedNodeMessage(String nodeKind, Long nodeId) {
+        return nodeKind + "节点（ID " + nodeId + "）已被删除，不会改在平台本机执行；请在流水线模版里重新选择节点";
     }
 
     /** 完整输出已在阶段日志里，错误信息只留结尾一段 */
@@ -160,7 +166,7 @@ public class NodeCommandHelper {
     }
 
     /**
-     * 在指定节点执行命令；nodeId 为空则本机执行
+     * 在指定节点执行命令；nodeId 为空则本机执行，节点已被删除时返回失败（不在本机执行）
      */
     public CommandResult runOnNode(Long nodeId, String command) {
         return runOnNode(nodeId, command, 60000);
@@ -179,7 +185,8 @@ public class NodeCommandHelper {
                 SshCommandResult result = sshClient.execute(node, command, commandTimeoutMs, lineListener);
                 return CommandResult.fromSsh(result);
             }
-            log.warn("节点不存在: {}，改为本地执行", nodeId);
+            log.warn("节点已被删除，不在本机执行: nodeId={}", nodeId);
+            return CommandResult.fromSsh(SshCommandResult.fail(deletedNodeMessage("", nodeId)));
         }
         return runLocal(command, null, commandTimeoutMs, lineListener);
     }
@@ -190,7 +197,7 @@ public class NodeCommandHelper {
         }
         BuildNode node = buildNodeMapper.selectById(nodeId);
         if (node == null) {
-            return fallback;
+            return "节点 " + nodeId + "（已删除）";
         }
         String name = node.getName() != null && !node.getName().trim().isEmpty() ? node.getName().trim() : "node-" + nodeId;
         String host = node.getHost() != null && !node.getHost().trim().isEmpty() ? node.getHost().trim() : "";

@@ -30,4 +30,10 @@ public interface InboxMessageService {
     void markAllRead(String username);
 
     void markReadByBiz(String username, String bizType, String bizId);
+
+    /** 删除某个用户名的全部站内信（删除用户时调用，否则新建同名账号会看到旧账号的站内信） */
+    void removeAllOf(String username);
+
+    /** 站内信收件人从旧用户名改为新用户名（修改用户名时调用） */
+    void renameRecipient(String oldUsername, String newUsername);
 }

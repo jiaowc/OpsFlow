@@ -10,6 +10,8 @@ import com.opsflow.common.util.RequiredFields;
 import com.opsflow.dao.mapper.PipelineStepDefMapper;
 import com.opsflow.dao.model.PipelineStepDef;
 import com.opsflow.service.PipelineStepDefService;
+import com.opsflow.service.reference.ResourceDeletionGuard;
+import com.opsflow.spi.ResourceReferenceChecker;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -24,6 +26,9 @@ public class PipelineStepDefServiceImpl implements PipelineStepDefService {
 
     @Autowired
     private PipelineStepDefMapper pipelineStepDefMapper;
+
+    @Autowired
+    private ResourceDeletionGuard deletionGuard;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -80,6 +85,8 @@ public class PipelineStepDefServiceImpl implements PipelineStepDefService {
 
     @Override
     public boolean delete(Long id) {
+        // 被流水线模版引用时拒绝：否则那些流水线运行时会缺这一步
+        deletionGuard.assertDeletable(ResourceReferenceChecker.STEP_DEF, id);
         return pipelineStepDefMapper.deleteById(id) > 0;
     }
 

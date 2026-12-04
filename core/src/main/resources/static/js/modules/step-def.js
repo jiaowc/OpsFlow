@@ -127,6 +127,18 @@ function hasStepContentFieldExtension(stepType) {
 
 let pipelineStepDefCache = [];
 const stepTemplateCache = {};
+// 列表接口返回的全部模板（含已停用），按 id 查名称和状态：当前值已停用时下拉框保留原值并标注
+const stepTemplateIndex = {};
+
+// 模版新建、编辑、启停、删除后由模版页调用，下次取步骤用的模版下拉时重新请求
+function invalidateStepTemplateCache(type) {
+    if (type) {
+        delete stepTemplateCache[type];
+    } else {
+        Object.keys(stepTemplateCache).forEach(key => { delete stepTemplateCache[key]; });
+    }
+}
+window.invalidateStepTemplateCache = invalidateStepTemplateCache;
 
 async function loadStepTemplates(type, force) {
     if (!force && stepTemplateCache[type]) {
@@ -135,7 +147,9 @@ async function loadStepTemplates(type, force) {
     try {
         const response = await fetch(`/api/pipeline-template/list?type=${encodeURIComponent(type)}`);
         if (response.ok) {
-            const list = (await response.json() || []).filter(tpl => tpl.status === 1 || tpl.status == null);
+            const all = await response.json() || [];
+            all.forEach(tpl => { stepTemplateIndex[String(tpl.id)] = tpl; });
+            const list = all.filter(tpl => tpl.status === 1 || tpl.status == null);
             stepTemplateCache[type] = list;
             return list;
         }
@@ -150,12 +164,19 @@ function renderTemplateSelectOptions(templates, selectedId, emptyLabel) {
     let html = `<option value="">${escapeHtml(emptyLabel || t('stepdef.template.select'))}</option>`;
     if (!templates.length) {
         html += ('<option value="" disabled>' + t('stepdef.template.none') + '</option>');
-        return html;
     }
     templates.forEach(tpl => {
         const selected = selectedId != null && String(selectedId) === String(tpl.id) ? ' selected' : '';
         html += `<option value="${tpl.id}"${selected}>${escapeHtml(tpl.name)}</option>`;
     });
+    // 当前关联的模板已停用或已不存在：保留原值并标注，保存时不会被清空
+    const current = selectedId == null ? '' : String(selectedId);
+    if (current && !templates.some(tpl => String(tpl.id) === current)) {
+        const tpl = stepTemplateIndex[current];
+        html += tpl
+            ? keptOptionHtml(current, t('common.optionDisabled', { name: tpl.name }), 'disabled')
+            : keptOptionHtml(current, t('common.optionMissing', { name: '#' + current }), 'missing');
+    }
     return html;
 }
 
@@ -527,7 +548,7 @@ function showCreateStepDefModal() {
                     closeModal();
                 }
             } else {
-                notify((t('common.createFailed') + ': ') + await response.text());
+                notify((t('common.createFailed') + ': ') + await handleApiError(response));
             }
         } catch (e) {
             notify((t('common.createFailed') + ': ') + e.message);
@@ -614,7 +635,7 @@ async function editStepDef(id) {
                     loadStepDefs();
                     closeModal();
                 } else {
-                    notify((t('common.updatedFailed') + ': ') + await resp.text());
+                    notify((t('common.updatedFailed') + ': ') + await handleApiError(resp));
                 }
             } catch (e) {
                 notify((t('common.updatedFailed') + ': ') + e.message);
@@ -637,18 +658,20 @@ async function deleteStepDef(id) {
             pipelineStepDefCache = [];
             loadStepDefs();
         } else {
-            notify(t('common.deleteFailed'));
+            notify(t('common.deleteFailed') + ': ' + await handleApiError(response), 'error');
         }
     } catch (e) {
-        notify(t('common.deleteFailed'));
+        notify(t('common.deleteFailed') + ': ' + e.message, 'error');
     }
 }
 window.deleteStepDef = deleteStepDef;
 
 // 供 Pipeline 模板使用的步骤下拉选项
-function renderStepDefSelectOptions(phase, selectedId) {
-    const defs = (window.pipelineStepDefCache || pipelineStepDefCache || [])
-        .filter(d => d.phase === phase && (d.status === 1 || d.status == null));
+// 当前引用的步骤定义已停用或已不存在时保留原值并标注（keptOptionHtml，见 utils.js）；
+// missingName：旧数据只有 stepType、找不到对应的步骤定义时，用它显示一项「（已不存在）」
+function renderStepDefSelectOptions(phase, selectedId, missingName) {
+    const all = window.pipelineStepDefCache || pipelineStepDefCache || [];
+    const defs = all.filter(d => d.phase === phase && (d.status === 1 || d.status == null));
     let html = ('<option value="">' + t('stepdef.select') + '</option>');
     if (!defs.length) {
         html += ('<option value="" disabled>' + t('stepdef.selectNone') + '</option>');
@@ -657,6 +680,15 @@ function renderStepDefSelectOptions(phase, selectedId) {
         const selected = selectedId != null && String(selectedId) === String(d.id) ? ' selected' : '';
         html += `<option value="${d.id}"${selected}>${escapeHtml(d.name)} (${escapeHtml(getStepTypeLabel(d.stepType))})</option>`;
     });
+    const current = selectedId == null ? '' : String(selectedId);
+    if (current && !defs.some(d => String(d.id) === current)) {
+        const def = all.find(d => String(d.id) === current);
+        html += def
+            ? keptOptionHtml(current, t('common.optionDisabled', { name: `${def.name} (${getStepTypeLabel(def.stepType)})` }), 'disabled')
+            : keptOptionHtml(current, t('common.optionMissing', { name: '#' + current }), 'missing');
+    } else if (!current && missingName) {
+        html += keptOptionHtml('missing', t('common.optionMissing', { name: missingName }), 'missing');
+    }
     return html;
 }
 window.renderStepDefSelectOptions = renderStepDefSelectOptions;
@@ -738,7 +770,7 @@ async function buildPipelineStepOverrideHtml(stepId, stepType, overrides, timeou
                             data-override-key="${escapeHtml(key)}"
                             data-content-key="${escapeHtml(field.contentKey || '')}"
                             data-template-type="${escapeHtml(field.templateType || '')}"
-                            onchange="onPipelineOverrideTemplateChange(this, '${escapeHtml(stepId)}')"
+                            onchange="onPipelineOverrideTemplateChange(this, ${escapeHtml(JSON.stringify(stepId))})"
                             style="width:100%;font-size:13px;">
                         ${renderTemplateSelectOptions(templates, value, t('stepdef.override.keepDefault'))}
                     </select>

@@ -75,6 +75,8 @@ public class PipelineRebuildService {
             throw new NotFoundException("流水线任务不存在");
         }
         support.assertJobEnvAccessible(ref);
+        // 上线任务创建的 CD Job 重跑同样会部署，也要求能操作该服务
+        projectAccessService.assertCanOperateService(ref.getServiceId());
         if (ref.getDeployTaskId() != null) {
             BuildResponse managed = lifecycleNotifier.retryManagedJob(ref);
             if (managed == null) {
@@ -82,7 +84,6 @@ public class PipelineRebuildService {
             }
             return managed;
         }
-        projectAccessService.assertCanOperateService(ref.getServiceId());
         return startRebuild(ref, support.getCurrentUserId(), support.getCurrentUsername(),
                 ProdDeployPolicy.Trigger.REBUILD);
     }
@@ -102,8 +103,12 @@ public class PipelineRebuildService {
         }
         support.assertNoRunningBuild(configSource.getServiceId(), configSource.getEnvId());
         // 普通流水线现在可以建在生产环境上，重建时同样要过生产部署策略
-        Env env = configSource.getEnvId() != null ? envMapper.selectById(configSource.getEnvId()) : null;
+        Env env = PipelineJobSupport.requireExistingEnv(
+                configSource.getEnvId() != null ? envMapper.selectById(configSource.getEnvId()) : null, configSource.getEnvId());
         prodDeployPolicy.checkDirectDeploy(env, trigger);
+        // 模版禁用后已有任务也不能再跑；推送触发时这里抛出的原因会记进 skipped
+        PipelineJobSupport.requireEnabledPipeline(configSource.getPipelineTemplateId() != null
+                ? pipelineMapper.selectById(configSource.getPipelineTemplateId()) : null);
 
         BuildJob newJob = new BuildJob();
         newJob.setJobNumber(JobNumberGenerator.generateBuildJobNumber());

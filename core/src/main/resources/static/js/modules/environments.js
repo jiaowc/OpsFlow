@@ -10,25 +10,41 @@ function formatEnvType(envType, envName) {
     return ('<span style="color:#2563eb;font-weight:600;">' + t('environments.type.nonprod') + '</span>');
 }
 
+const ENV_LIST_COLUMNS = 6;
+
+/** K8s 命名空间格式，和后端 EnvController 一致：小写字母、数字和 -，以字母或数字开头和结尾，最长 63 */
+const ENV_NAMESPACE_PATTERN = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
+
+/** 命名空间为空可以；填了就要符合格式。不符合时提示并返回 false */
+function checkEnvNamespace(form) {
+    const value = String(form.k8sNamespace.value || '').trim();
+    if (value && !ENV_NAMESPACE_PATTERN.test(value)) {
+        notify(t('environments.msg.namespaceInvalid'), 'error');
+        form.k8sNamespace.focus();
+        return false;
+    }
+    return true;
+}
+
 // 加载环境列表（表格）
 async function loadEnvironments() {
     const envList = document.getElementById('envList');
     if (!envList) return;
     
+    // 空数组照常显示空表、失败显示原因，不拿下拉框用的缓存 mockEnvs 充数；拿到结果顺手更新缓存
     try {
         const response = await fetch('/api/env/list');
-        if (response.ok) {
-            const envs = await response.json();
-            if (envs && envs.length > 0) {
-                renderEnvList(envs);
-                return;
-            }
+        if (!response.ok) {
+            renderListLoadFailed(envList, ENV_LIST_COLUMNS, await handleApiError(response));
+            return;
         }
+        const envs = await response.json();
+        mockEnvs = Array.isArray(envs) ? envs : [];
+        renderEnvList(mockEnvs);
     } catch (error) {
         console.error('Load environments error:', error);
+        renderListLoadFailed(envList, ENV_LIST_COLUMNS, error.message);
     }
-    
-    renderEnvList(mockEnvs);
 }
 window.loadEnvironments = loadEnvironments;
 
@@ -92,6 +108,7 @@ async function showCreateEnvModal() {
     
     showModal(t('environments.form.createTitle'), content, async () => {
         const form = document.getElementById('createEnvForm');
+        if (!checkEnvNamespace(form)) return;
         const formData = new FormData(form);
         const data = Object.fromEntries(formData.entries());
         data.clusterId = data.clusterId ? parseInt(data.clusterId, 10) : null;
@@ -109,10 +126,10 @@ async function showCreateEnvModal() {
                 loadEnvs();
                 closeModal();
             } else {
-                notify(t('common.createFailed'));
+                notify(t('common.createFailed') + ': ' + await handleApiError(response), 'error');
             }
         } catch (error) {
-            notify((t('common.createFailed') + ': ') + error.message);
+            notify(t('common.createFailed') + ': ' + error.message, 'error');
         }
     });
     if (typeof loadClustersForSelect === 'function') {
@@ -169,6 +186,7 @@ async function editEnv(id) {
 
         showModal(t('environments.form.editTitle'), content, async () => {
             const form = document.getElementById('editEnvForm');
+            if (!checkEnvNamespace(form)) return;
             const formData = new FormData(form);
             const data = Object.fromEntries(formData.entries());
             data.status = parseInt(data.status, 10);
@@ -182,8 +200,7 @@ async function editEnv(id) {
                 });
 
                 if (!updateResp.ok) {
-                    const errorText = await updateResp.text();
-                    throw new Error(errorText || t('common.updateFailed'));
+                    throw new Error(await handleApiError(updateResp));
                 }
 
                 notify(t('common.updateOk'));
@@ -193,7 +210,7 @@ async function editEnv(id) {
                 }
                 closeModal();
             } catch (error) {
-                notify((t('common.updateFailed') + ': ') + error.message);
+                notify(t('common.updateFailed') + ': ' + error.message, 'error');
             }
         });
         if (typeof loadClustersForSelect === 'function') {
@@ -212,11 +229,14 @@ async function deleteEnv(id) {
         const response = await fetch(`/api/env/${id}`, { method: 'DELETE' });
         if (response.ok) {
             notify(t('common.deleteOk'));
-            loadEnvironments();
+            // loadEnvironments 会顺手更新缓存，之后再刷新各处的环境下拉框
+            await loadEnvironments();
             loadEnvs();
+        } else {
+            notify(t('common.deleteFailed') + ': ' + await handleApiError(response), 'error');
         }
     } catch (error) {
-        notify(t('common.deleteFailed'));
+        notify(t('common.deleteFailed') + ': ' + error.message, 'error');
     }
 }
 window.deleteEnv = deleteEnv;

@@ -39,12 +39,14 @@ function showUserTab(tabName, element) {
     }
 }
 
-// 进入用户管理页：打开第一个当前用户可见的页签（没有页签时直接加载用户列表）
+// 进入用户管理页（含切换语言后重新进入）：已经停在某个可见页签就留在那里，否则打开第一个可见的页签；
+// 没有页签时直接加载用户列表。页签名取按钮的 data-tab，不能写死 user-list（只有角色或权限管理权限的人看不到它）
 function loadUsersPage() {
-    const firstTabBtn = Array.from(document.querySelectorAll('#users-section .tab-btn'))
-        .find(btn => btn.style.display !== 'none');
-    if (firstTabBtn) {
-        showUserTab('user-list', firstTabBtn);
+    const visible = Array.from(document.querySelectorAll('#users-section .tab-btn'))
+        .filter(btn => btn.style.display !== 'none' && btn.dataset.tab);
+    const target = visible.find(btn => btn.classList.contains('active')) || visible[0];
+    if (target) {
+        showUserTab(target.dataset.tab, target);
     } else {
         loadUsers();
     }
@@ -56,6 +58,7 @@ async function loadUsers() {
     const userList = document.getElementById('userList');
     if (!userList) return;
     
+    let failure = null;
     try {
         const response = await fetch('/api/user/list');
         if (response.ok) {
@@ -64,12 +67,19 @@ async function loadUsers() {
                 renderUserList(users);
                 return;
             }
+        } else {
+            failure = await handleApiError(response);
         }
     } catch (error) {
         console.error('Load users error:', error);
+        failure = error.message;
     }
-    
+
     applyUserTwoFactorColumn();
+    if (failure !== null) {
+        renderListLoadFailed(userList, userTwoFactorColumnVisible() ? 9 : 8, failure);
+        return;
+    }
     userList.innerHTML = ('<tr><td colspan="' + (userTwoFactorColumnVisible() ? 9 : 8) + '" style="text-align: center; padding: 40px; color: var(--text-4);">' + t('users.empty') + '</td></tr>');
 }
 
@@ -202,6 +212,17 @@ function renderUserSourceOptions(selected) {
 }
 
 // 渲染用户列表
+/** 当前登录的账号：后端不允许删除自己 */
+function isCurrentUser(user) {
+    return !!(user && typeof currentUser !== 'undefined' && currentUser && currentUser.userId != null
+        && Number(user.id) === Number(currentUser.userId));
+}
+
+/** 后端会拒绝的操作：按钮保留在原位但禁用，悬停说明原因；locked 为 false 时返回空串 */
+function lockedButtonAttrs(locked, hint) {
+    return locked ? ` disabled title="${escapeHtml(hint)}"` : '';
+}
+
 function renderUserList(users) {
     const userList = document.getElementById('userList');
     if (!userList) return;
@@ -227,7 +248,7 @@ function renderUserList(users) {
                 <td>
                     <button class="btn-edit" onclick="editUser(${user.id})">${t('common.modify')}</button>
                     ${canResetTwoFactor && user.twoFactorEnabled ? `<button class="btn-edit" data-user-id="${user.id}" data-username="${escapeHtml(user.username || '')}" onclick="resetUserTwoFactor(this.dataset.userId, this.dataset.username)">${t('users.twoFactor.reset')}</button>` : ''}
-                    <button class="btn-danger" onclick="deleteUser(${user.id})">${t('common.delete')}</button>
+                    <button class="btn-danger" onclick="deleteUser(${user.id})"${lockedButtonAttrs(isCurrentUser(user), t('users.msg.deleteSelfLocked'))}>${t('common.delete')}</button>
                 </td>
             </tr>
         `;
@@ -235,21 +256,43 @@ function renderUserList(users) {
 }
 
 // 复选列表：避免 native multi-select 需 Ctrl/Cmd 才能多选的问题
-function renderCheckboxList(items, inputName, selectedIds, labelHtmlFn) {
+// options.isLocked(item)：返回 true 的项禁用（保持原勾选状态，collectCheckedIds 照样收集已勾选的），options.lockedHint 作悬停提示
+function renderCheckboxList(items, inputName, selectedIds, labelHtmlFn, options) {
     const selected = new Set((selectedIds || []).map(id => Number(id)));
+    const isLocked = options && typeof options.isLocked === 'function' ? options.isLocked : () => false;
+    const lockedHint = options && options.lockedHint ? options.lockedHint : '';
     if (!items || items.length === 0) {
         return `<div class="checkbox-list"><div class="checkbox-list-empty">${t('users.noOptions')}</div></div>`;
     }
     return `
         <div class="checkbox-list">
-            ${items.map(item => `
-                <label class="checkbox-list-item">
-                    <input type="checkbox" name="${escapeHtml(inputName)}" value="${item.id}" ${selected.has(Number(item.id)) ? 'checked' : ''}>
+            ${items.map(item => {
+                const locked = !!isLocked(item);
+                return `
+                <label class="checkbox-list-item${locked ? ' is-locked' : ''}"${locked && lockedHint ? ` title="${escapeHtml(lockedHint)}"` : ''}>
+                    <input type="checkbox" name="${escapeHtml(inputName)}" value="${item.id}" ${selected.has(Number(item.id)) ? 'checked' : ''} ${locked ? 'disabled' : ''}>
                     <span>${/* html-safe: 约定：回调返回已转义的 HTML */ labelHtmlFn(item)}</span>
                 </label>
-            `).join('')}
+            `;
+            }).join('')}
         </div>
     `;
+}
+
+// 角色复选项：后端标了 grantable=false（角色里有自己没有的权限）的不能勾选也不能取消
+const ROLE_GRANT_OPTIONS = {
+    isLocked: role => role && role.grantable === false,
+    get lockedHint() { return t('users.form.roleNotGrantable'); }
+};
+
+// 权限复选项：自己没有的权限不能加入角色，也不能从角色里去掉（持有 * 的人不受限）
+function permissionGrantOptions() {
+    const perms = (typeof currentUser !== 'undefined' && currentUser && currentUser.permissions) || [];
+    const all = perms.indexOf('*') >= 0;
+    return {
+        isLocked: p => !all && perms.indexOf(p.code) < 0,
+        lockedHint: t('users.role.permissionNotHeld')
+    };
 }
 
 function collectCheckedIds(form, inputName) {
@@ -302,7 +345,7 @@ async function showAddUserModal() {
             </div>
             <div class="form-item">
                 <label>${t('users.form.roles')}</label>
-                ${renderCheckboxList(roles, 'roleIds', [], r => escapeHtml(r.name || r.code || String(r.id)))}
+                ${renderCheckboxList(roles, 'roleIds', [], r => escapeHtml(r.name || r.code || String(r.id)), ROLE_GRANT_OPTIONS)}
             </div>
             <div class="form-item">
                 <label style="display: flex; align-items: center; gap: 8px;">
@@ -400,7 +443,7 @@ async function editUser(id) {
                 </div>
                 <div class="form-item">
                     <label>${t('users.form.roles')}</label>
-                    ${renderCheckboxList(roles, 'roleIds', user.roleIds || [], r => escapeHtml(r.name || r.code || String(r.id)))}
+                    ${renderCheckboxList(roles, 'roleIds', user.roleIds || [], r => escapeHtml(r.name || r.code || String(r.id)), ROLE_GRANT_OPTIONS)}
                 </div>
                 <div class="form-item">
                     <label style="display: flex; align-items: center; gap: 8px;">
@@ -467,10 +510,11 @@ async function deleteUser(id) {
             notify(t('common.deleteOk'));
             loadUsers();
         } else {
-            notify(t('common.deleteFailed'));
+            const errorMessage = await handleApiError(response);
+            notify((t('common.deleteFailed') + ': ') + errorMessage);
         }
     } catch (error) {
-        notify(t('common.deleteFailed'));
+        notify(t('common.deleteFailed') + ': ' + error.message, 'error');
     }
 }
 
@@ -513,7 +557,7 @@ function renderRoleList(roles) {
                 <td>${statusText}</td>
                 <td>
                     <button class="btn-edit" onclick="editRole(${role.id})">${t('common.modify')}</button>
-                    <button class="btn-danger" onclick="deleteRole(${role.id})">${t('common.delete')}</button>
+                    <button class="btn-danger" onclick="deleteRole(${role.id})"${lockedButtonAttrs(role.code === 'ADMIN', t('users.role.adminDeleteLocked'))}>${t('common.delete')}</button>
                 </td>
             </tr>
         `;
@@ -550,7 +594,7 @@ async function showAddRoleModal() {
             <div class="form-item">
                 <label>${t('users.role.permissions')}</label>
                 ${renderCheckboxList(permissions, 'permissionIds', [], p =>
-                    `${escapeHtml(p.name || '')} <span class="perm-code">(${escapeHtml(p.code || '')})</span>`)}
+                    `${escapeHtml(p.name || '')} <span class="perm-code">(${escapeHtml(p.code || '')})</span>`, permissionGrantOptions())}
             </div>
             <div class="form-item">
                 <label style="display: flex; align-items: center; gap: 8px;">
@@ -632,7 +676,7 @@ async function editRole(id) {
                 <div class="form-item">
                     <label>${t('users.role.permissions')}</label>
                     ${renderCheckboxList(permissions, 'permissionIds', role.permissionIds || [], p =>
-                        `${escapeHtml(p.name || '')} <span class="perm-code">(${escapeHtml(p.code || '')})</span>`)}
+                        `${escapeHtml(p.name || '')} <span class="perm-code">(${escapeHtml(p.code || '')})</span>`, permissionGrantOptions())}
                 </div>
                 <div class="form-item">
                     <label style="display: flex; align-items: center; gap: 8px;">
@@ -695,7 +739,7 @@ async function deleteRole(id) {
             notify((t('common.deleteFailed') + ': ') + errorMessage);
         }
     } catch (error) {
-        notify(t('common.deleteFailed'));
+        notify(t('common.deleteFailed') + ': ' + error.message, 'error');
     }
 }
 
@@ -727,6 +771,8 @@ function renderPermissionList(permissions) {
     
     permissionList.innerHTML = permissions.map(permission => {
         const statusText = permission.status === 1 ? ('<span class="status-tag is-on">' + t('common.enabled') + '</span>') : ('<span class="status-tag is-off">' + t('common.disabled') + '</span>');
+        // 「全部权限 *」后端不允许删除，按钮禁用并说明原因
+        const deleteLock = lockedButtonAttrs(isWildcardPermission(permission), t('users.permission.wildcardLocked'));
         return `
             <tr>
                 <td>${escapeHtml(permission.name || '-')}</td>
@@ -735,11 +781,16 @@ function renderPermissionList(permissions) {
                 <td>${statusText}</td>
                 <td>
                     <button class="btn-edit" onclick="editPermission(${permission.id})">${t('common.modify')}</button>
-                    <button class="btn-danger" onclick="deletePermission(${permission.id})">${t('common.delete')}</button>
+                    <button class="btn-danger" onclick="deletePermission(${permission.id})"${deleteLock}>${t('common.delete')}</button>
                 </td>
             </tr>
         `;
     }).join('');
+}
+
+/** 内置的「全部权限 *」：代码不能改、不能停用、不能删除（后端同样拒绝） */
+function isWildcardPermission(permission) {
+    return !!permission && permission.code === '*';
 }
 
 // 显示添加权限模态框
@@ -842,7 +893,9 @@ async function editPermission(id) {
         }
         
         const parentId = permission.parentId || 0;
-        
+        const wildcard = isWildcardPermission(permission);
+        const wildcardLock = wildcard ? ` title="${escapeHtml(t('users.permission.wildcardLocked'))}"` : '';
+
         const content = `
             <form id="editPermissionForm">
                 <div class="form-item">
@@ -851,7 +904,7 @@ async function editPermission(id) {
                 </div>
                 <div class="form-item">
                     <label>${t('users.permission.code')}${REQUIRED_MARK}</label>
-                    <input type="text" name="code" value="${escapeHtml(permission.code || '')}" required>
+                    <input type="text" name="code" value="${escapeHtml(permission.code || '')}" required${wildcard ? ' readonly' : ''}${wildcardLock}>
                 </div>
                 <div class="form-item">
                     <label>${t('users.permission.parent')}</label>
@@ -866,8 +919,9 @@ async function editPermission(id) {
                 </div>
                 <div class="form-item">
                     <label style="display: flex; align-items: center; gap: 8px;">
-                        <input type="checkbox" name="status" ${permission.status === 1 ? 'checked' : ''}> ${t('common.enabled')}
+                        <input type="checkbox" name="status" ${permission.status === 1 ? 'checked' : ''}${wildcard ? ' disabled' : ''}> ${t('common.enabled')}
                     </label>
+                    ${wildcard ? `<small style="color:#6b7280;">${escapeHtml(t('users.permission.wildcardLocked'))}</small>` : ''}
                 </div>
             </form>
         `;
@@ -884,7 +938,8 @@ async function editPermission(id) {
                 code: formData.get('code'),
                 parentId: newParentId,
                 description: formData.get('description') || null,
-                status: formData.get('status') === 'on' ? 1 : 0
+                // 禁用的复选框不进 FormData：「全部权限 *」始终提交启用
+                status: wildcard || formData.get('status') === 'on' ? 1 : 0
             };
             
             try {
@@ -927,7 +982,7 @@ async function deletePermission(id) {
             notify((t('common.deleteFailed') + ': ') + errorMessage);
         }
     } catch (error) {
-        notify(t('common.deleteFailed'));
+        notify(t('common.deleteFailed') + ': ' + error.message, 'error');
     }
 }
 

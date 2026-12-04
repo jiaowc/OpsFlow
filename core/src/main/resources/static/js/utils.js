@@ -188,16 +188,98 @@ function escapeHtml(text) {
         .replace(/'/g, '&#39;');
 }
 
+/**
+ * 全站统一的时间格式：YYYY-MM-DD HH:mm:ss（24 小时制、带秒，中英文相同，与后端 Jackson 的输出一致）；
+ * options.dateOnly 为 true 时只显示 YYYY-MM-DD。返回纯文本，拼进 HTML 前要转义。
+ * - 没带时区的字符串（后端的 yyyy-MM-dd HH:mm:ss、LocalDateTime 的 ISO 格式，可带毫秒）按字面数字显示，不做时区换算；
+ * - 带时区（Z、+08:00）的字符串、时间戳、Date 对象按浏览器本地时间显示；
+ * - 空值返回「-」；解析不了的值原样返回，不显示 Invalid Date。
+ */
+const DATE_TIME_PLAIN = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/;
+
+function formatDateTime(value, options) {
+    if (value === null || value === undefined || value === '') return '-';
+    const dateOnly = !!(options && options.dateOnly);
+    const pad = n => String(n).padStart(2, '0');
+    const join = (y, mo, d, h, mi, s) => (dateOnly || h === undefined)
+        ? `${y}-${pad(mo)}-${pad(d)}`
+        : `${y}-${pad(mo)}-${pad(d)} ${pad(h)}:${pad(mi)}:${pad(s || 0)}`;
+    const plain = typeof value === 'string' ? DATE_TIME_PLAIN.exec(value.trim()) : null;
+    if (plain) {
+        const [, y, mo, d, h, mi, s] = plain.map(v => (v === undefined ? undefined : Number(v)));
+        // 按字面数字核对一遍，2026-13-45 这类非法日期原样返回
+        const check = new Date(y, mo - 1, d, h || 0, mi || 0, s || 0);
+        if (check.getFullYear() !== y || check.getMonth() !== mo - 1 || check.getDate() !== d
+            || (h !== undefined && (check.getHours() !== h || check.getMinutes() !== mi))) {
+            return String(value);
+        }
+        return join(y, mo, d, h, mi, s);
+    }
+    const date = value instanceof Date ? value : new Date(value);
+    if (isNaN(date.getTime())) return String(value);
+    return join(date.getFullYear(), date.getMonth() + 1, date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds());
+}
+
+/** 旧名称，保留给已有调用；格式同 formatDateTime */
 function formatDate(dateString) {
-    if (!dateString) return '-';
-    const date = new Date(dateString);
-    return date.toLocaleString(getDateLocale(), {
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit'
+    return formatDateTime(dateString);
+}
+
+/**
+ * 用户的显示名：「姓名 (用户名)」，半角括号、前面一个空格；没有姓名时只显示用户名。返回纯文本，拼进 HTML 前要转义。
+ * 后端同样的规则见 com.opsflow.common.util.UserDisplayName，两边要一起改。
+ */
+function formatUserDisplay(realName, username) {
+    const name = String(realName || '').trim();
+    const user = String(username || '');
+    return name ? `${name} (${user})` : user;
+}
+
+/**
+ * 横向滚动的内容放不下时，在右侧加渐隐提示（class has-more-end，样式见 style.css），滚到最右时去掉。
+ * root 里匹配 OVERFLOW_HINT_SELECTOR 的元素都会处理；可重复调用（同一元素只绑一次滚动监听），
+ * 列表渲染或原地更新后调用一次即可，窗口尺寸变化时自动重新判断。
+ */
+const OVERFLOW_HINT_SELECTOR = '.pipeline-mini-stages, .pipeline-flow';
+
+function updateOverflowHint(el) {
+    const more = el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
+    el.classList.toggle('has-more-end', more);
+}
+
+function bindOverflowHints(root) {
+    const scope = root || document;
+    if (!scope.querySelectorAll) return;
+    scope.querySelectorAll(OVERFLOW_HINT_SELECTOR).forEach(el => {
+        if (!el.dataset.overflowHintBound) {
+            el.dataset.overflowHintBound = 'true';
+            el.addEventListener('scroll', () => updateOverflowHint(el), { passive: true });
+        }
+        updateOverflowHint(el);
     });
+}
+
+let overflowHintResizeTimer = null;
+window.addEventListener('resize', () => {
+    clearTimeout(overflowHintResizeTimer);
+    overflowHintResizeTimer = setTimeout(() => bindOverflowHints(document), 150);
+});
+
+/** 构建、阶段的状态枚举（SUCCESS、FAILED、BUILDING 等）转成当前语言的文字；未知值原样返回。返回纯文本，拼进 HTML 时要转义 */
+const BUILD_STATUS_KEYS = {
+    SUCCESS: 'success', SUCCESSFUL: 'success',
+    FAILED: 'failed', FAILURE: 'failed',
+    BUILDING: 'building',
+    DEPLOYING: 'deploying',
+    RUNNING: 'running', IN_PROGRESS: 'running',
+    PENDING: 'pending', QUEUED: 'pending',
+    ABORTED: 'aborted', CANCELLED: 'aborted', CANCELED: 'aborted',
+    SKIPPED: 'skipped', NOT_EXECUTED: 'skipped'
+};
+
+function formatBuildStatus(status) {
+    const key = BUILD_STATUS_KEYS[String(status || '').toUpperCase()];
+    return key ? t('common.buildStatus.' + key) : String(status == null ? '' : status);
 }
 
 // 格式化状态显示
@@ -250,7 +332,202 @@ function throttle(func, limit) {
     };
 }
 
+// 进行中的操作（runExclusive 的 key），防重复提交用
+const runExclusivePending = new Set();
+
+/**
+ * 防重复提交：同一个 key 的操作还没结束时，再次调用直接忽略（返回 undefined）。
+ * key 带上业务前缀和 id，例如 'deploy-task:12'，这样列表刷新、按钮重画之后也挡得住。
+ * button 可选：执行期间禁用并标 aria-busy="true"，结束后恢复原来的 disabled（按钮已被移出页面则不管）。
+ * @param {string} key
+ * @param {() => any} fn 可以是异步函数
+ * @param {HTMLElement} [button]
+ */
+async function runExclusive(key, fn, button) {
+    if (runExclusivePending.has(key)) return undefined;
+    runExclusivePending.add(key);
+    const wasDisabled = button ? button.disabled : false;
+    if (button) {
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+    }
+    try {
+        return await fn();
+    } finally {
+        runExclusivePending.delete(key);
+        if (button && button.isConnected) {
+            button.disabled = wasDisabled;
+            button.removeAttribute('aria-busy');
+        }
+    }
+}
+
+/**
+ * 表格里只放一行提示（暂无数据、加载中、加载失败），替换掉原有的行。
+ * text 按纯文字显示（不当 HTML），调用方不用再转义；tone 为 'error' 时用错误样式。
+ * @param {HTMLElement} tbody
+ * @param {number} colspan 表格的列数
+ * @param {string} text
+ * @param {'error'} [tone]
+ */
+function renderTableMessage(tbody, colspan, text, tone) {
+    if (!tbody) return;
+    const tr = document.createElement('tr');
+    tr.className = 'table-message-row';
+    const td = document.createElement('td');
+    td.colSpan = colspan;
+    td.className = 'table-message' + (tone === 'error' ? ' is-error' : '');
+    td.textContent = text == null ? '' : String(text);
+    tr.appendChild(td);
+    tbody.replaceChildren(tr);
+}
+
+/**
+ * 列表接口失败（403、500、网络异常）时显示「加载失败：原因」，不要落到「暂无数据」的空状态。
+ * 原因用 handleApiError(response) 或 error.message 取；401 已由 core.js 统一跳登录页，这里不用管。
+ */
+function renderListLoadFailed(tbody, colspan, reason) {
+    renderTableMessage(tbody, colspan, t('common.loadFailedWith', { reason: reason || t('common.unknownError') }), 'error');
+}
+
+// 表单字段级校验：把出错字段所在的 .form-item 标红（红框 + 字段下方的原因），并滚动到它、聚焦。
+// 用户改了这一项（input / change）就自动去掉标记；重新校验前用 clearFieldInvalid 清掉整张表单的旧标记。
+// el 是要聚焦的控件（input / select / textarea）；没有 .form-item 包着时只设 aria-invalid。
+function markFieldInvalid(el, message) {
+    if (!el) return;
+    const item = el.closest('.form-item');
+    el.setAttribute('aria-invalid', 'true');
+    if (item) {
+        item.classList.add('is-invalid');
+        let hint = item.querySelector(':scope > .field-error');
+        if (!hint) {
+            hint = document.createElement('div');
+            hint.className = 'field-error';
+        }
+        // 提示紧跟在控件（或包着控件的那一层）后面，排在字段说明 small 前面
+        let anchor = el;
+        while (anchor.parentElement && anchor.parentElement !== item) anchor = anchor.parentElement;
+        anchor.after(hint);
+        hint.textContent = message == null ? '' : String(message);
+        if (!item.dataset.invalidWatch) {
+            item.dataset.invalidWatch = '1';
+            const clear = () => clearFieldInvalidItem(item);
+            item.addEventListener('input', clear);
+            item.addEventListener('change', clear);
+        }
+    }
+    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+    if (typeof el.focus === 'function') el.focus();
+}
+
+function clearFieldInvalidItem(item) {
+    if (!item || !item.classList.contains('is-invalid')) return;
+    item.classList.remove('is-invalid');
+    item.querySelectorAll('[aria-invalid="true"]').forEach(c => c.removeAttribute('aria-invalid'));
+    const hint = item.querySelector(':scope > .field-error');
+    if (hint) hint.remove();
+}
+
+// 清掉 root（表单或弹窗）里所有字段级错误标记
+function clearFieldInvalid(root) {
+    if (!root) return;
+    root.querySelectorAll('.form-item.is-invalid').forEach(clearFieldInvalidItem);
+    root.querySelectorAll('[aria-invalid="true"]').forEach(c => c.removeAttribute('aria-invalid'));
+}
+
+// 公共分页：每页条数下拉。onChangeFnName 是代码里写死的全局函数名，参数为选中的条数
+function renderPageSizeSelect(currentSize, onChangeFnName, options = [10, 20, 50]) {
+    return `
+        <label style="font-size:13px;color:#6b7280;display:inline-flex;align-items:center;gap:6px;">
+            ${escapeHtml(t('common.pager.perPageBefore'))}
+            <select onchange="${/* html-safe: 代码里写死的函数名 */ onChangeFnName}(parseInt(this.value, 10))" style="padding:4px 8px;">
+                ${options.map(n => `
+                    <option value="${Number(n)}" ${Number(n) === Number(currentSize) ? 'selected' : ''}>${Number(n)}</option>
+                `).join('')}
+            </select>
+            ${escapeHtml(t('common.pager.perPageAfter'))}
+        </label>
+    `;
+}
+
+// 公共分页栏：左边「共 N 条，第 x / y 页」，右边上一页 / 下一页。extraHtml（如 renderPageSizeSelect 的结果）放在按钮左边
+function renderPaginationBar(page, totalPages, total, onPageFnName, extraHtml = '') {
+    const safeTotalPages = Math.max(totalPages || 0, 1);
+    const safePage = Math.min(Math.max(page || 1, 1), safeTotalPages);
+    const buttons = `
+            <div style="display:flex;gap:8px;">
+                <button class="btn-secondary" style="padding:4px 12px;font-size:12px;"
+                    ${safePage <= 1 ? 'disabled' : ''}
+                    onclick="${/* html-safe: 代码里写死的函数名 */ onPageFnName}(${safePage - 1})">${escapeHtml(t('common.pager.prev'))}</button>
+                <button class="btn-secondary" style="padding:4px 12px;font-size:12px;"
+                    ${safePage >= safeTotalPages ? 'disabled' : ''}
+                    onclick="${/* html-safe: 代码里写死的函数名 */ onPageFnName}(${safePage + 1})">${escapeHtml(t('common.pager.next'))}</button>
+            </div>`;
+    const right = extraHtml
+        ? `
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                ${/* html-safe: 调用方传入的分页控件 HTML */ extraHtml}
+                ${/* html-safe: 上面拼好的按钮 */ buttons}
+            </div>`
+        : buttons;
+    return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;flex-wrap:wrap;gap:8px;">
+            <span style="font-size:13px;color:#6b7280;">${escapeHtml(t('common.pager.summary', { total: Number(total) || 0, page: safePage, pages: safeTotalPages }))}</span>
+            ${/* html-safe: 上面拼好的按钮区 */ right}
+        </div>
+    `;
+}
+
 // 注册到全局作用域
+// 下拉框保留当前值：编辑表单时，当前值对应的关联项已停用或已不存在，不在选项列表里，
+// 浏览器会默认选中第一项或空项，保存时悄悄换掉。这里补一项并选中，照原值提交，能不能保存由后端决定。
+// text 是显示文案（调用方用 common.optionDisabled / common.optionMissing 等拼好），state 记在 data-kept-state 上，
+// 保存时可以据此判断（例如 'disabled'、'missing'）。
+function keptOptionHtml(value, text, state) {
+    return `<option value="${escapeHtml(value)}" selected data-kept-state="${escapeHtml(state || '')}">${escapeHtml(text)}</option>`;
+}
+
+// 渲染完下拉框后调用：value 为空或已经在选项里时什么也不做；否则补上 keptOptionHtml 并选中，返回 true
+function keepSelectValue(select, value, text, state) {
+    if (!select || value == null || String(value) === '') return false;
+    const current = String(value);
+    if (Array.from(select.options).some(o => o.value === current)) {
+        select.value = current;
+        return false;
+    }
+    select.insertAdjacentHTML('beforeend', keptOptionHtml(current, text == null || text === '' ? current : text, state));
+    select.value = current;
+    return true;
+}
+
+// 异步回填标记：表单先显示、内容（步骤、模块等）随后才逐个异步加进来时，回填期间给 el 打上 data-filling，
+// 保存前用 isFilling 检查，加载完之前不保存，避免只保存已加载出来的那部分。同一元素叠加多次时按次数计，全部结束才去掉
+async function withFilling(el, fn) {
+    if (!el) return fn();
+    el.dataset.filling = String((parseInt(el.dataset.filling, 10) || 0) + 1);
+    try {
+        return await fn();
+    } finally {
+        const left = (parseInt(el.dataset.filling, 10) || 1) - 1;
+        if (left > 0) {
+            el.dataset.filling = String(left);
+        } else {
+            delete el.dataset.filling;
+        }
+    }
+}
+
+// root 自己或里面有元素还在回填（withFilling）时返回 true
+function isFilling(root) {
+    return !!root && (root.hasAttribute('data-filling') || !!root.querySelector('[data-filling]'));
+}
+
+window.renderTableMessage = renderTableMessage;
+window.renderListLoadFailed = renderListLoadFailed;
+window.markFieldInvalid = markFieldInvalid;
+window.clearFieldInvalid = clearFieldInvalid;
+window.renderPageSizeSelect = renderPageSizeSelect;
+window.renderPaginationBar = renderPaginationBar;
 window.loadEnvs = loadEnvs;
 window.loadServicesForSelect = loadServicesForSelect;
 window.getServicesList = getServicesList;
@@ -263,10 +540,16 @@ window.apiDelete = apiDelete;
 window.handleApiError = handleApiError;
 window.escapeHtml = escapeHtml;
 window.formatDate = formatDate;
+window.formatDateTime = formatDateTime;
 window.formatStatus = formatStatus;
 window.onPageVisible = onPageVisible;
 window.debounce = debounce;
 window.throttle = throttle;
+window.runExclusive = runExclusive;
+window.keptOptionHtml = keptOptionHtml;
+window.keepSelectValue = keepSelectValue;
+window.withFilling = withFilling;
+window.isFilling = isFilling;
 
 // ============================================
 // 表格行的「更多」菜单（上线任务、节点等列表共用）

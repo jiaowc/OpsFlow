@@ -1,8 +1,11 @@
 package com.opsflow.api.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -64,6 +67,19 @@ public class StatisticsOverviewDTO {
         private long failed;
     }
 
+    /**
+     * 「最近失败」按真实时间倒序后截断到 limit。按 sortTime 排，没有 sortTime 的（如未设置它的扩展）排在最后；
+     * 不能用 timeText 排：它只有月日，跨年时顺序会乱。社区版和企业版扩展共用。
+     */
+    public static List<RecentItem> sortAndTrimRecent(List<RecentItem> items, int limit) {
+        items.sort(Comparator.comparing(RecentItem::getSortTime,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+        while (items.size() > limit) {
+            items.remove(items.size() - 1);
+        }
+        return items;
+    }
+
     @Data
     public static class RecentItem {
         private String type; // job，或扩展自定义的类型
@@ -73,6 +89,9 @@ public class StatisticsOverviewDTO {
         private String status;
         private String timeText;
         private String linkSection; // 点击后跳转的页面 section id
+        /** 排序用的完整时间（timeText 只有月日，跨年时按字符串排会乱），不返回给前端 */
+        @JsonIgnore
+        private LocalDateTime sortTime;
     }
 
     @Data

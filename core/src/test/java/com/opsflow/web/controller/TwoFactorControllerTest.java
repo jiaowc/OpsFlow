@@ -36,6 +36,12 @@ class TwoFactorControllerTest {
         ReflectionTestUtils.setField(controller, "clock", (java.util.function.LongSupplier) t.now::get);
         ReflectionTestUtils.setField(admin, "twoFactorService", t.service);
         ReflectionTestUtils.setField(admin, "userMapper", t.userMapper);
+        com.opsflow.web.security.SessionAccountChecker checker = new com.opsflow.web.security.SessionAccountChecker();
+        ReflectionTestUtils.setField(checker, "userMapper", t.userMapper);
+        ReflectionTestUtils.setField(controller, "sessionAccountChecker", checker);
+        ReflectionTestUtils.setField(admin, "sessionAccountChecker", checker);
+        // 授予范围校验由 RoleGrantEscalationTest 覆盖，这里放行
+        ReflectionTestUtils.setField(admin, "grantGuard", org.mockito.Mockito.mock(com.opsflow.web.security.GrantGuard.class));
         when(t.userMapper.selectById(1L)).thenReturn(alice);
         session.setAttribute("authenticated", true);
         session.setAttribute("userId", 1L);

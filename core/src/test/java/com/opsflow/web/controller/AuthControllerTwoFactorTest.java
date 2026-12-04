@@ -10,6 +10,7 @@ import com.opsflow.service.impl.TwoFactorTestSupport;
 import com.opsflow.web.security.LoginAttemptGuard;
 import com.opsflow.web.security.LoginSessionBinder;
 import com.opsflow.web.security.SessionPermissionResolver;
+import com.opsflow.web.security.TwoFactorLoginGate;
 import com.opsflow.web.security.TwoFactorSession;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * 登录时的两步验证：三种策略 × 本地 / LDAP 登录、第二步的次数上限和超时、恢复码只能用一次、防重放，
- * 以及扩展的单点登录（直接走 LoginSessionBinder）不要求动态码。
+ * 以及扩展的单点登录经 TwoFactorLoginGate 同样受策略约束（来源为单点登录的账号不受影响）；登录页查询待验证状态的接口。
  */
 class AuthControllerTwoFactorTest {
 
@@ -60,14 +61,21 @@ class AuthControllerTwoFactorTest {
         when(permissions.listPermissionCodesByUserId(anyLong())).thenReturn(Collections.singletonList("pipeline:view"));
         SessionPermissionResolver resolver = mock(SessionPermissionResolver.class);
         ReflectionTestUtils.setField(binder, "sessionPermissionResolver", resolver);
+        com.opsflow.web.security.SessionAccountChecker checker = new com.opsflow.web.security.SessionAccountChecker();
+        ReflectionTestUtils.setField(checker, "userMapper", userMapper);
+        ReflectionTestUtils.setField(binder, "sessionAccountChecker", checker);
+        ReflectionTestUtils.setField(controller, "sessionAccountChecker", checker);
 
         ReflectionTestUtils.setField(controller, "userMapper", userMapper);
-        ReflectionTestUtils.setField(controller, "permissionService", permissions);
         ReflectionTestUtils.setField(controller, "ldapLoginService", ldap);
         ReflectionTestUtils.setField(controller, "loginAttemptGuard", guard);
         ReflectionTestUtils.setField(controller, "sessionPermissionResolver", resolver);
-        ReflectionTestUtils.setField(controller, "loginSessionBinder", binder);
         ReflectionTestUtils.setField(controller, "twoFactorService", t.service);
+        TwoFactorLoginGate gate = new TwoFactorLoginGate();
+        ReflectionTestUtils.setField(gate, "permissionService", permissions);
+        ReflectionTestUtils.setField(gate, "loginSessionBinder", binder);
+        ReflectionTestUtils.setField(gate, "twoFactorService", ReflectionTestUtils.getField(controller, "twoFactorService"));
+        ReflectionTestUtils.setField(controller, "twoFactorLoginGate", gate);
         ReflectionTestUtils.setField(controller, "clock", (java.util.function.LongSupplier) t.now::get);
 
         when(userMapper.selectOne(any())).thenAnswer(inv -> null);
@@ -144,13 +152,46 @@ class AuthControllerTwoFactorTest {
     }
 
     @Test
-    void 单点登录即使账号已绑定也不要求动态码() {
+    void 本地账号走单点登录_已绑定也要动态码_第二步照常验证() {
         t.policy(Policy.REQUIRED);
+        String secret = t.enroll(1L);
+        t.advance(1);
+        Session s = new Session();
+        // 扩展的单点登录回调确认身份后调用 TwoFactorLoginGate（见企业版 SsoLoginSupport.completeLogin）
+        TwoFactorLoginGate gate = (TwoFactorLoginGate) ReflectionTestUtils.getField(controller, "twoFactorLoginGate");
+        assertEquals(TwoFactorLoginGate.Outcome.NEED_CODE, gate.start(s.request(), local, false, t.now.get()));
+        assertFalse(s.authenticated());
+        assertEquals("alice", pending(s).get("username"));
+        Map<String, Object> r = verify(s, "code", t.codeNow(secret));
+        assertEquals(true, r.get("success"), String.valueOf(r));
+        assertTrue(s.authenticated());
+    }
+
+    // ---------- 查询待验证状态（单点登录回到登录页时用） ----------
+
+    @Test
+    void 待验证状态_有就返回用户名_不计尝试次数() {
+        t.policy(Policy.OPTIONAL);
         t.enroll(1L);
         Session s = new Session();
-        binder.bind(s.request().getSession(), "alice", 1L, Collections.emptyList(), Collections.emptyList());
-        assertTrue(s.authenticated());
-        assertFalse(s.has(TwoFactorSession.PENDING_USER_ID));
+        login(s, local);
+        Map<String, Object> r = pending(s);
+        assertEquals(true, r.get("success"));
+        assertEquals("alice", r.get("username"));
+        assertEquals(0, s.get(TwoFactorSession.PENDING_ATTEMPTS));
+    }
+
+    @Test
+    void 待验证状态_没有或已超时返回expired() {
+        assertEquals("two_factor.expired", pending(new Session()).get("code"));
+        t.policy(Policy.OPTIONAL);
+        t.enroll(1L);
+        Session s = new Session();
+        login(s, local);
+        t.now.addAndGet(TwoFactorSession.PENDING_TTL_MILLIS + 1);
+        Map<String, Object> r = pending(s);
+        assertEquals("two_factor.expired", r.get("code"));
+        assertNull(r.get("username"));
     }
 
     // ---------- 第二步 ----------
@@ -314,6 +355,10 @@ class AuthControllerTwoFactorTest {
         body.put("username", u.getUsername());
         body.put("password", PASSWORD);
         return controller.login(body, s.request());
+    }
+
+    private Map<String, Object> pending(Session s) {
+        return controller.pendingTwoFactor(s.request());
     }
 
     private Map<String, Object> verify(Session s, String key, String value) {

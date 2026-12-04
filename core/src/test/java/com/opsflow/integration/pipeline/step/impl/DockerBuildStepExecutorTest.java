@@ -140,7 +140,7 @@ class DockerBuildStepExecutorTest {
         when(imageRegistryService.getRegistryHost(isNull())).thenReturn(null);
         StepExecutionResult result = executor.execute("docker_build", params("tag", "v1"), context);
         assertFalse(result.getSuccess());
-        assertEquals("镜像仓库地址未配置，请在「凭据与组件」中添加镜像仓库组件（Harbor 或 Docker Registry）", result.getErrorMessage());
+        assertEquals("镜像仓库地址未配置，请在「凭据与集成 → 组件」中添加镜像仓库组件（Harbor 或 Docker Registry）", result.getErrorMessage());
         assertTrue(commands.isEmpty(), "没有镜像仓库地址时不应在节点上执行任何命令");
     }
 

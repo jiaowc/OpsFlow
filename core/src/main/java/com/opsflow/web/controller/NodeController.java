@@ -3,6 +3,8 @@ package com.opsflow.web.controller;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.opsflow.common.exception.NotFoundException;
+import com.opsflow.service.reference.ResourceDeletionGuard;
+import com.opsflow.spi.ResourceReferenceChecker;
 import com.opsflow.api.dto.BuildNodeDTO;
 import com.opsflow.api.dto.NodeEnvCheckResultDTO;
 import com.opsflow.common.exception.BusinessException;
@@ -46,6 +48,9 @@ public class NodeController {
 
     @Autowired
     private NodeService nodeService;
+
+    @Autowired
+    private ResourceDeletionGuard deletionGuard;
 
     @RequiresPermission("node:manage")
     @PostMapping("/create")
@@ -209,6 +214,8 @@ public class NodeController {
         if (buildNodeMapper.selectById(id) == null) {
             throw new NotFoundException("节点不存在");
         }
+        // 被流水线模版用着时拒绝：否则那些流水线会因节点不存在而失败
+        deletionGuard.assertDeletable(ResourceReferenceChecker.NODE, id);
         return buildNodeMapper.deleteById(id) > 0;
     }
 

@@ -1,5 +1,6 @@
 package com.opsflow.integration.pipeline.step.impl;
 
+import com.opsflow.integration.git.GitRepoUrlPolicy;
 import com.opsflow.integration.git.GitCredentialService;
 import com.opsflow.integration.pipeline.NodeCommandHelper;
 import com.opsflow.integration.pipeline.PipelineExecutionContext;
@@ -52,6 +53,16 @@ public class CheckoutStepExecutor implements StepExecutor {
                 result.setErrorMessage("分支名称不能为空");
                 return result;
             }
+            // 库里可能存着旧版本保存的不合规地址（如 file://、本地路径），拉代码前再校验一次
+            if (!GitRepoUrlPolicy.isAllowed(gitRepo)) {
+                result.setErrorMessage(GitRepoUrlPolicy.MESSAGE + "，当前为: " + gitRepo);
+                return result;
+            }
+            // 服务指定的组件已被删除：直接失败，不再不带凭据去拉
+            if (gitCredentialService.isComponentDeleted(componentId)) {
+                result.setErrorMessage("服务关联的 Git 组件（ID " + componentId + "）已被删除，请在服务里重新选择组件");
+                return result;
+            }
 
             String remoteWorkspace = WorkspacePathHelper.toRemoteShellPath(workspace);
             String remoteParent = WorkspacePathHelper.toRemoteShellPath(parentPath(workspace));
@@ -68,6 +79,11 @@ public class CheckoutStepExecutor implements StepExecutor {
             StageLogHelper.appendKv(logBuilder, context, "工作目录", workspace);
             StageLogHelper.appendKv(logBuilder, context, "仓库", gitRepo);
             StageLogHelper.appendKv(logBuilder, context, "分支/Tag", branch);
+            if (credLine == null && (gitRepo.startsWith("http://") || gitRepo.startsWith("https://"))) {
+                // 组件凭据只发给与组件地址一致的主机，拿不到时在日志里写明，私有仓库失败时用户能看到原因
+                StageLogHelper.appendKv(logBuilder, context, "凭据",
+                    "未附带 Git 组件凭据（没有与仓库地址一致的启用组件，或组件未配置凭据），私有仓库会拉取失败");
+            }
             StageLogHelper.appendKv(logBuilder, context, "操作",
                 "若目录无 .git 则 clone；然后 fetch 并强制切到远端最新提交，清理未跟踪文件");
             // 不回显完整命令（含临时凭据文件内容），日志只出现原始仓库地址
@@ -86,9 +102,9 @@ public class CheckoutStepExecutor implements StepExecutor {
             // 存量工作区执行一次 set-url 即把旧的带凭据 URL 从 .git/config 中清洗掉
             String command = "set -e; " + credentialSetup(credLine)
                 + "mkdir -p " + remoteParent + "; "
-                + "if [ ! -d " + remoteWorkspace + "/.git ]; then rm -rf " + remoteWorkspace + " && " + git + " clone --no-checkout " + repoQuoted + " " + remoteWorkspace + "; fi; "
+                + "if [ ! -d " + remoteWorkspace + "/.git ]; then rm -rf " + remoteWorkspace + " && " + git + " clone --no-checkout -- " + repoQuoted + " " + remoteWorkspace + "; fi; "
                 + "cd " + remoteWorkspace + "; "
-                + "git remote set-url origin " + repoQuoted + "; "
+                + "git remote set-url -- origin " + repoQuoted + "; "
                 + "rm -f .git/index.lock; "
                 + git + " fetch --prune --force --tags origin '+refs/heads/*:refs/remotes/origin/*'; "
                 + checkoutCommand + "; "

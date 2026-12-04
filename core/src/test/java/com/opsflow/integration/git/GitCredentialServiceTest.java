@@ -11,12 +11,14 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.net.URLDecoder;
+import java.util.Arrays;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -54,9 +56,7 @@ class GitCredentialServiceTest {
 
     @Test
     void buildsGitLabLineFromComponent() {
-        Component component = new Component();
-        component.setId(7L);
-        component.setStatus(1);
+        Component component = component(7L, "gitlab", "https://git.example.com:8443");
         when(componentMapper.selectById(7L)).thenReturn(component);
         when(componentAuthResolver.resolve(component)).thenReturn(auth("token", "token", "glpat-x@y:z/w"));
 
@@ -66,9 +66,7 @@ class GitCredentialServiceTest {
 
     @Test
     void buildsGitHubLineWithAccessTokenUser() {
-        Component component = new Component();
-        component.setId(8L);
-        component.setStatus(1);
+        Component component = component(8L, "github", null);
         when(componentMapper.selectById(8L)).thenReturn(component);
         when(componentAuthResolver.resolve(component)).thenReturn(auth("token", "token", "ghp_abc"));
 
@@ -78,7 +76,7 @@ class GitCredentialServiceTest {
 
     @Test
     void returnsNullWithoutUsableCredential() {
-        when(componentMapper.selectOne(any())).thenReturn(null);
+        lenient().when(componentMapper.selectOne(any())).thenReturn(null);
         assertNull(service.buildCredentialStoreLine("https://git.example.com/group/app.git", null));
     }
 
@@ -88,6 +86,59 @@ class GitCredentialServiceTest {
         assertNull(service.buildCredentialStoreLine("https://user@git.example.com/group/app.git", 1L));
         assertNull(service.buildCredentialStoreLine(null, 1L));
         verifyNoInteractions(componentMapper, componentAuthResolver);
+    }
+
+    @Test
+    void 指定的组件与仓库主机不一致时不生成凭据行() {
+        Component component = component(7L, "gitlab", "https://git.example.com");
+        when(componentMapper.selectById(7L)).thenReturn(component);
+        lenient().when(componentAuthResolver.resolve(component)).thenReturn(auth("token", "token", "glpat-secret"));
+
+        assertNull(service.buildCredentialStoreLine("https://evil.example/group/app.git", 7L));
+        assertNull(service.buildCredentialStoreLine("https://git.example.com:8443/group/app.git", 7L), "端口不同也不是同一处");
+    }
+
+    @Test
+    void 主机名只是包含githubcom时不使用GitHub组件() {
+        Component github = component(8L, "github", null);
+        lenient().when(componentMapper.selectOne(any())).thenReturn(github);
+        lenient().when(componentMapper.selectList(any())).thenReturn(Collections.singletonList(github));
+        lenient().when(componentAuthResolver.resolve(github)).thenReturn(auth("token", "token", "ghp_secret"));
+
+        assertNull(service.buildCredentialStoreLine("https://github.com.evil.example/owner/repo.git", null));
+    }
+
+    @Test
+    void 未指定组件时按地址匹配组件而不是取最新组件() {
+        Component newest = component(9L, "gitlab", "https://other.example");
+        Component matched = component(3L, "gitlab", "https://git.example.com");
+        lenient().when(componentMapper.selectOne(any())).thenReturn(newest);
+        lenient().when(componentMapper.selectList(any())).thenReturn(Arrays.asList(newest, matched));
+        lenient().when(componentAuthResolver.resolve(newest)).thenReturn(auth("token", "token", "newest-token"));
+        lenient().when(componentAuthResolver.resolve(matched)).thenReturn(auth("token", "token", "matched-token"));
+
+        assertEquals("https://oauth2:matched-token@git.example.com",
+            service.buildCredentialStoreLine("https://git.example.com/group/app.git", null));
+        assertNull(service.buildCredentialStoreLine("https://unknown.example/group/app.git", null),
+            "没有地址一致的组件时不附带任何凭据");
+    }
+
+    @Test
+    void 指定的组件不是Git类型时不生成凭据行() {
+        Component harbor = component(10L, "harbor", "https://git.example.com");
+        when(componentMapper.selectById(10L)).thenReturn(harbor);
+        lenient().when(componentAuthResolver.resolve(harbor)).thenReturn(auth("username_password", "password", "harbor-pass"));
+
+        assertNull(service.buildCredentialStoreLine("https://git.example.com/group/app.git", 10L));
+    }
+
+    private static Component component(Long id, String type, String url) {
+        Component c = new Component();
+        c.setId(id);
+        c.setType(type);
+        c.setStatus(1);
+        c.setUrl(url);
+        return c;
     }
 
     private static ResolvedAuth auth(String type, String key, String value) {

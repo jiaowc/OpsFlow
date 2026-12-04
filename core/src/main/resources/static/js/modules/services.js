@@ -6,10 +6,12 @@ const SERVICE_TYPE_OPTIONS = [
     // label 用 getter：随当前语言变化，不在加载时固定
     { value: 'backend', get label() { return t('services.type.backend'); } },
     { value: 'frontend', get label() { return t('services.type.frontend'); } },
-    { value: 'lib', label: 'lib' }
+    { value: 'lib', get label() { return t('services.type.lib'); } }
 ];
 
 let serviceGitComponents = [];
+// 组件选项接口返回的全部组件（含已停用），按 id 查名称：服务当前的 Git 组件已停用时下拉框保留原值并标注
+let serviceComponentIndex = {};
 let cachedServiceList = [];
 
 function getServiceTypeLabel(type) {
@@ -33,6 +35,8 @@ async function loadServiceGitComponents() {
         const response = await fetch('/api/component/options');
         if (response.ok) {
             const components = await response.json();
+            serviceComponentIndex = {};
+            (components || []).forEach(c => { serviceComponentIndex[String(c.id)] = c; });
             serviceGitComponents = (components || []).filter(c =>
                 c.status === 1 && (c.type === 'gitlab' || c.type === 'github')
             );
@@ -54,6 +58,15 @@ function renderServiceComponentOptions(selectedId) {
             + `</option>`
         );
     });
+    const current = selectedId == null ? '' : String(selectedId);
+    if (current && !serviceGitComponents.some(c => String(c.id) === current)) {
+        const component = serviceComponentIndex[current];
+        options.push(component
+            ? keptOptionHtml(current, t('common.optionDisabled', {
+                name: `${component.name} (${getComponentTypeLabel(component.type)})`
+            }), 'disabled')
+            : keptOptionHtml(current, t('common.optionMissing', { name: '#' + current }), 'missing'));
+    }
     return options.join('');
 }
 
@@ -434,8 +447,7 @@ function showCreateServiceModal() {
                 loadServicesForSelect();
                 closeModal();
             } else {
-                const errText = await response.text();
-                notify((t('common.createFailed') + ': ') + errText);
+                notify((t('common.createFailed') + ': ') + await handleApiError(response));
             }
         } catch (error) {
             notify((t('common.createFailed') + ': ') + error.message);
@@ -484,8 +496,7 @@ async function editService(id) {
                 });
 
                 if (!updateResp.ok) {
-                    const errorText = await updateResp.text();
-                    throw new Error(errorText || t('common.updateFailed'));
+                    throw new Error(await handleApiError(updateResp));
                 }
 
                 notify(t('common.updateOk'));
@@ -514,9 +525,11 @@ async function deleteService(id) {
             notify(t('common.deleteOk'));
             loadServices();
             loadServicesForSelect();
+        } else {
+            notify(t('common.deleteFailed') + ': ' + await handleApiError(response), 'error');
         }
     } catch (error) {
-        notify(t('common.deleteFailed'));
+        notify(t('common.deleteFailed') + ': ' + error.message, 'error');
     }
 }
 window.deleteService = deleteService;

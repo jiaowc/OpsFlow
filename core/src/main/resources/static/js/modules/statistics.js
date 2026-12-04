@@ -108,7 +108,7 @@ function renderOverviewViews(views) {
                 <button type="button" class="overview-view-chip"
                     onclick="window.jumpOverviewSection('pipeline', ${v.id != null ? v.id : 'null'})">
                     ${safeText(v.name || '-')}
-                    <span>${safeText(v.envName || '')}</span>
+                    ${v.envName && v.envName !== v.name ? `<span>${safeText(v.envName)}</span>` : ''}
                 </button>
             `).join('')}
         </div>
@@ -212,14 +212,13 @@ function jumpOverviewSection(sectionId, viewId, jobId) {
     if (typeof showSection !== 'function') {
         return;
     }
+    // 流水线页加载完视图列表后取用（见 pipeline.js 的 takePendingPipelineView、takePipelineDeepLinkJobId），不靠固定延时
+    if (sectionId === 'pipeline') {
+        window.opsflowPendingPipelineViewId = viewId != null ? viewId : null;
+        window.opsflowPendingPipelineJobId = jobId != null ? jobId : null;
+    }
     const menuItem = document.querySelector(`.menu-item[data-section="${sectionId}"]`);
     showSection(sectionId, menuItem);
-    if (sectionId === 'pipeline' && viewId != null && typeof window.selectPipelineView === 'function') {
-        setTimeout(() => window.selectPipelineView(viewId), 80);
-    }
-    if (sectionId === 'pipeline' && jobId != null && typeof window.showPipelineDetail === 'function') {
-        setTimeout(() => window.showPipelineDetail(jobId, { focusBuild: true }), 120);
-    }
 }
 window.jumpOverviewSection = jumpOverviewSection;
 
@@ -231,14 +230,7 @@ function setText(id, value) {
 }
 
 function formatStatsStatus(status) {
-    const upper = String(status || '').toUpperCase();
-    return {
-        SUCCESS: t('statistics.status.success'),
-        FAILED: t('statistics.status.failed'),
-        BUILDING: t('statistics.status.building'),
-        DEPLOYING: t('statistics.status.deploying'),
-        PENDING: t('statistics.status.pending')
-    }[upper] || safeText(status || '-');
+    return safeText(formatBuildStatus(status) || '-');
 }
 
 function getStatsStatusClass(status) {

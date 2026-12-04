@@ -21,7 +21,7 @@ OpsFlowI18n.register({
         'instances.title': '运行实例',
         'instances.summary.ready': '就绪 {ready}/{total}',
         'instances.summary.updated': '已更新 {updated} · 可用 {available}',
-        'instances.pod.lastExit': '上次退出: {reason}',
+        'instances.pod.lastExit': '上次退出：{reason}',
         'instances.logs.previousTitle': '上次容器日志',
         'instances.logs.tail': '（最近 300 行）'
     },

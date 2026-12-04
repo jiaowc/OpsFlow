@@ -148,6 +148,27 @@ public class InboxMessageServiceImpl implements InboxMessageService {
         inboxMessageMapper.update(null, update);
     }
 
+    @Override
+    public void removeAllOf(String username) {
+        if (!StringUtils.hasText(username)) {
+            return;
+        }
+        inboxMessageMapper.delete(new QueryWrapper<InboxMessage>().eq("username", username.trim()));
+    }
+
+    @Override
+    public void renameRecipient(String oldUsername, String newUsername) {
+        if (!StringUtils.hasText(oldUsername) || !StringUtils.hasText(newUsername)
+                || oldUsername.trim().equals(newUsername.trim())) {
+            return;
+        }
+        UpdateWrapper<InboxMessage> update = new UpdateWrapper<>();
+        update.eq("username", oldUsername.trim());
+        update.set("username", newUsername.trim());
+        update.set("update_time", LocalDateTime.now());
+        inboxMessageMapper.update(null, update);
+    }
+
     private InboxMessageDTO toDto(InboxMessage msg) {
         InboxMessageDTO dto = new InboxMessageDTO();
         BeanUtils.copyProperties(msg, dto);

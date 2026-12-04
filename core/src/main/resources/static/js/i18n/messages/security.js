@@ -4,7 +4,7 @@ OpsFlowI18n.register({
     zh: {
         'security.page.subtitle': '设置登录时的安全要求',
         'security.tab.twoFactor': '两步验证',
-        'security.twoFactor.intro': '登录时除了密码，还要输入手机验证器 App 里的 6 位动态码。只对账号密码登录和 LDAP 登录生效，单点登录不要求动态码。',
+        'security.twoFactor.intro': '登录时除了密码，还要输入手机验证器 App 里的 6 位动态码。只对本地账号和 LDAP 账号生效，这类账号用单点登录时同样要输入动态码。',
         'security.twoFactor.summary': '已绑定 {enrolled} 人 / 可使用的账号 {total} 人',
         'security.twoFactor.summaryFailed': '统计加载失败',
         'security.policy.label': '两步验证策略',
@@ -82,7 +82,7 @@ OpsFlowI18n.register({
     en: {
         'security.page.subtitle': 'Set security requirements for sign-in',
         'security.tab.twoFactor': 'Two-step verification',
-        'security.twoFactor.intro': 'Users enter a 6-digit code from an authenticator app after their password. Applies to password and LDAP sign-in only; single sign-on doesn\'t ask for a code.',
+        'security.twoFactor.intro': 'Users enter a 6-digit code from an authenticator app after their password. Applies to local and LDAP accounts only, including when they use single sign-on.',
         'security.twoFactor.summary': '{enrolled} of {total} eligible accounts set up',
         'security.twoFactor.summaryFailed': 'Failed to load the numbers',
         'security.policy.label': 'Two-step verification policy',

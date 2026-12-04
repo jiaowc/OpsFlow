@@ -215,6 +215,12 @@ public class PipelineJobRunner {
             log.warn("构建任务不存在: {}", buildJobId);
             return;
         }
+        // 已是终态（例如排队期间被取消或回收）：不改回执行中，避免「先通知失败、后又跑起来」
+        if (BuildStatus.FAILED.equals(buildJob.getStatus()) || BuildStatus.SUCCESS.equals(buildJob.getStatus())) {
+            log.warn("构建任务已结束，跳过执行: jobId={}, jobNumber={}, status={}",
+                    buildJobId, buildJob.getJobNumber(), buildJob.getStatus());
+            return;
+        }
 
         log.info("流水线执行线程已开始: jobId={}, jobNumber={}", buildJobId, buildJob.getJobNumber());
         liveness.markActive(buildJobId);

@@ -6,12 +6,14 @@ import com.opsflow.api.dto.RoleDTO;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.RequiredFields;
+import com.opsflow.common.util.StatusFlag;
 import com.opsflow.dao.mapper.*;
 import com.opsflow.dao.model.*;
 import com.opsflow.spi.UserAccountExtension;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.opsflow.common.util.PasswordHasher;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
@@ -45,6 +47,12 @@ public class UserController {
     private com.opsflow.web.security.AdminGuard adminGuard;
 
     @Autowired
+    private com.opsflow.web.security.GrantGuard grantGuard;
+
+    @Autowired
+    private com.opsflow.web.security.SessionAccountChecker sessionAccountChecker;
+
+    @Autowired
     private ProjectMemberMapper projectMemberMapper;
 
     @Autowired
@@ -55,6 +63,9 @@ public class UserController {
 
     @Autowired
     private com.opsflow.service.ExternalIdentityService externalIdentityService;
+
+    @Autowired
+    private com.opsflow.service.InboxMessageService inboxMessageService;
 
     /**
      * 获取用户列表
@@ -113,6 +124,8 @@ public class UserController {
         String username = RequiredFields.requireText(request.getUsername(), "用户名");
         // 密码不 trim，只拒绝空和纯空白
         RequiredFields.requireSecret(request.getPassword(), "密码");
+        // 只能授予不超出自己权限范围的角色
+        grantGuard.assertCanGrantRoles(request.getRoleIds());
         // 检查用户名是否已存在
         QueryWrapper<User> wrapper = new QueryWrapper<>();
         wrapper.eq("username", username);
@@ -127,7 +140,7 @@ public class UserController {
         // BCrypt 加密密码
         user.setPassword(PasswordHasher.hash(request.getPassword()));
         
-        user.setStatus(1);
+        user.setStatus(StatusFlag.enabledUnlessDisabled(request.getStatus()));
         if (!StringUtils.hasText(request.getSource())) {
             user.setSource("local");
         } else {
@@ -151,10 +164,16 @@ public class UserController {
      * 更新用户
      */
     @PutMapping("/{id}")
+    @Transactional(rollbackFor = Exception.class)
     public UserDTO updateUser(@PathVariable Long id, @RequestBody UserDTO request) {
         User user = userMapper.selectById(id);
         if (user == null) {
             throw new NotFoundException("用户不存在");
+        }
+        // 写库之前校验：只能修改权限不超过自己的账号（含密码、外部身份），新加的角色不能超出自己的权限
+        grantGuard.assertCanManageUser(id);
+        if (request.getRoleIds() != null) {
+            grantGuard.assertCanGrantRoles(addedRoleIds(id, request.getRoleIds()));
         }
         
         // 用户名没带表示不改，带了空值拒绝
@@ -180,6 +199,8 @@ public class UserController {
             adminGuard.assertNotLastActiveAdmin(id, disabling ? "禁用" : "移除");
         }
 
+        String oldUsername = user.getUsername();
+        boolean renaming = username != null && !username.equals(oldUsername);
         BeanUtils.copyProperties(request, user, "id", "password", "roles", "roleIds", "extra", "source", "username");
         if (username != null) {
             user.setUsername(username);
@@ -196,6 +217,18 @@ public class UserController {
         
         user.setUpdateTime(LocalDateTime.now());
         userMapper.updateById(user);
+        if (renaming) {
+            // 站内信按用户名存：转给新名字；被改名的人重新登录后会话里才是新名字（改自己时当前会话直接换成新名字）
+            inboxMessageService.renameRecipient(oldUsername, username);
+            for (UserAccountExtension extension : accountExtensions) {
+                extension.afterRename(user, oldUsername);
+            }
+            renameCurrentSessionIfSelf(id, username);
+        }
+        if (StringUtils.hasText(request.getPassword()) || renaming) {
+            // 重置了密码或改了用户名：该用户已登录的会话作废（管理员改自己时当前会话保持登录）
+            sessionAccountChecker.revokeOtherSessions(id);
+        }
         
         // 更新用户角色关联
         if (request.getRoleIds() != null) {
@@ -213,6 +246,7 @@ public class UserController {
      * 删除用户
      */
     @DeleteMapping("/{id}")
+    @Transactional(rollbackFor = Exception.class)
     public void deleteUser(@PathVariable Long id) {
         User user = userMapper.selectById(id);
         if (user == null) {
@@ -221,7 +255,12 @@ public class UserController {
         if (id.equals(currentUserId())) {
             throw new BusinessException("不能删除自己的账号");
         }
+        grantGuard.assertCanManageUser(id);
         adminGuard.assertNotLastActiveAdmin(id, "删除");
+        // 其他模块还按用户名引用这个用户时（如企业版审批人）由扩展拒绝，要在任何删除之前
+        for (UserAccountExtension extension : accountExtensions) {
+            extension.beforeDelete(user);
+        }
 
         // 清理项目成员与项目负责人引用，避免留下悬空的用户 ID
         projectMemberMapper.delete(new QueryWrapper<ProjectMember>().eq("user_id", id));
@@ -234,21 +273,45 @@ public class UserController {
         // 两步验证绑定、恢复码和外部身份对应关系
         twoFactorService.remove(id);
         externalIdentityService.removeAll(id);
+
+        // 站内信按用户名存，不删的话新建同名账号会看到这些消息
+        inboxMessageService.removeAllOf(user.getUsername());
         
         // 删除用户
         userMapper.deleteById(id);
     }
 
     private Long currentUserId() {
+        javax.servlet.http.HttpSession session = currentSession();
+        Object userId = session != null ? session.getAttribute("userId") : null;
+        return userId instanceof Long ? (Long) userId : null;
+    }
+
+    private static javax.servlet.http.HttpSession currentSession() {
         org.springframework.web.context.request.RequestAttributes attrs =
                 org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
         if (!(attrs instanceof org.springframework.web.context.request.ServletRequestAttributes)) {
             return null;
         }
-        javax.servlet.http.HttpSession session =
-                ((org.springframework.web.context.request.ServletRequestAttributes) attrs).getRequest().getSession(false);
-        Object userId = session != null ? session.getAttribute("userId") : null;
-        return userId instanceof Long ? (Long) userId : null;
+        return ((org.springframework.web.context.request.ServletRequestAttributes) attrs).getRequest().getSession(false);
+    }
+
+    /** 管理员改自己的用户名：当前会话保持登录，会话里的用户名换成新名字 */
+    private void renameCurrentSessionIfSelf(Long id, String newUsername) {
+        javax.servlet.http.HttpSession session = currentSession();
+        if (session != null && id.equals(session.getAttribute("userId"))) {
+            session.setAttribute("user", newUsername);
+        }
+    }
+
+    /** 请求里有、该用户目前还没有的角色（去掉角色不会提权，不用校验） */
+    private List<Long> addedRoleIds(Long userId, List<Long> requested) {
+        java.util.Set<Long> current = new java.util.HashSet<>();
+        List<Long> held = userRoleMapper.selectRoleIdsByUserId(userId);
+        if (held != null) {
+            current.addAll(held);
+        }
+        return requested.stream().filter(r -> r != null && !current.contains(r)).collect(Collectors.toList());
     }
 
     /**

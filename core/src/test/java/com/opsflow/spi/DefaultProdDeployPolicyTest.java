@@ -72,4 +72,13 @@ class DefaultProdDeployPolicyTest {
         Env namedProdButNonProd = env(3L, "prod-like", "nonprod");
         assertDoesNotThrow(() -> policy.checkDirectDeploy(namedProdButNonProd, ProdDeployPolicy.Trigger.MANUAL));
     }
+
+    /** 社区版：生产回滚由 pipeline:rollback 权限和二次确认控制，部署策略不额外拦截 */
+    @Test
+    void communityRollbackIsNotRestrictedByThePolicy() {
+        ProdDeployPolicy.Trigger rollback = ProdDeployPolicy.Trigger.valueOf("ROLLBACK");
+        assertDoesNotThrow(() -> policy.checkDirectDeploy(prod, rollback), "没有登录上下文");
+        loginWith("pipeline:run", "pipeline:rollback");
+        assertDoesNotThrow(() -> policy.checkDirectDeploy(prod, rollback), "没有 pipeline:run:prod");
+    }
 }

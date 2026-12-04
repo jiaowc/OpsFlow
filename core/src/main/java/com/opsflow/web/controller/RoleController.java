@@ -6,6 +6,7 @@ import com.opsflow.api.dto.PermissionDTO;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.RequiredFields;
+import com.opsflow.common.util.StatusFlag;
 import com.opsflow.dao.mapper.*;
 import com.opsflow.dao.model.*;
 import org.springframework.beans.BeanUtils;
@@ -39,8 +40,11 @@ public class RoleController {
     @Autowired
     private com.opsflow.web.security.AdminGuard adminGuard;
 
+    @Autowired
+    private com.opsflow.web.security.GrantGuard grantGuard;
+
     /**
-     * 获取角色列表
+     * 获取角色列表；每个角色带 grantable：当前操作人能否授予它（角色的权限都在自己权限之内）
      */
     @RequiresPermission({"role:manage", "user:manage", "pipeline_config:manage"})
     @GetMapping("/list")
@@ -49,7 +53,14 @@ public class RoleController {
         wrapper.orderByDesc("create_time");
         
         List<Role> roles = roleMapper.selectList(wrapper);
-        return roles.stream().map(this::getRoleDTO).collect(Collectors.toList());
+        java.util.Set<String> ops = grantGuard.operatorPermissions();
+        return roles.stream().map(role -> {
+            RoleDTO dto = getRoleDTO(role);
+            List<String> codes = dto.getPermissions() == null ? java.util.Collections.emptyList()
+                    : dto.getPermissions().stream().map(PermissionDTO::getCode).collect(Collectors.toList());
+            dto.setGrantable(com.opsflow.web.security.GrantGuard.canGrant(ops, codes));
+            return dto;
+        }).collect(Collectors.toList());
     }
 
     /**
@@ -79,11 +90,13 @@ public class RoleController {
         if (roleMapper.selectCount(wrapper) > 0) {
             throw new BusinessException("角色代码已存在");
         }
+        // 只能给角色加自己拥有的权限
+        grantGuard.assertCanGrantPermissions(request.getPermissionIds());
         
         Role role = new Role();
         BeanUtils.copyProperties(request, role, "id", "permissions", "permissionIds");
         
-        role.setStatus(1);
+        role.setStatus(StatusFlag.enabledUnlessDisabled(request.getStatus()));
         role.setCreateTime(LocalDateTime.now());
         role.setUpdateTime(LocalDateTime.now());
         
@@ -106,6 +119,11 @@ public class RoleController {
         Role role = roleMapper.selectById(id);
         if (role == null) {
             throw new NotFoundException("角色不存在");
+        }
+        // 只能修改权限不超过自己的角色，新的权限也不能超出自己的权限
+        grantGuard.assertCanManageRole(id);
+        if (request.getPermissionIds() != null) {
+            grantGuard.assertCanGrantPermissions(request.getPermissionIds());
         }
         // 名称、代码没带表示不改，带了空值拒绝
         request.setName(RequiredFields.optionalText(request.getName(), "角色名称"));
@@ -160,6 +178,7 @@ public class RoleController {
         if (adminGuard.isAdminRole(role)) {
             throw new BusinessException("内置管理员角色不能删除");
         }
+        grantGuard.assertCanManageRole(id);
         long userCount = userRoleMapper.selectCount(new QueryWrapper<UserRole>().eq("role_id", id));
         if (userCount > 0) {
             throw new BusinessException("该角色仍有 " + userCount + " 个用户在使用，请先为这些用户调整角色后再删除");

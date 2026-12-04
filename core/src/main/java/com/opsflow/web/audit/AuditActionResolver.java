@@ -21,6 +21,9 @@ public final class AuditActionResolver {
     private static final Map<Pattern, String> PATH_ACTIONS = new LinkedHashMap<>();
     /** 通用配置接口按 configType 区分的动作名 */
     private static final Map<String, String> CONFIG_TYPE_ACTIONS = new HashMap<>();
+    /** PUT / PATCH、DELETE 没有更具体的动作名时用的兜底名 */
+    private static final String ACTION_UPDATE = "修改";
+    private static final String ACTION_DELETE = "删除";
 
     /** 只读或高频无业务含义的写请求，不记审计 */
     private static final List<String> SKIP_PREFIXES = Arrays.asList(
@@ -28,6 +31,7 @@ public final class AuditActionResolver {
             "/api/feishu/callback",
             "/api/service/git/refs/",
             "/api/pipeline-template/check-variables",
+            "/api/component/test/batch",
             "/api/audit/"
     );
 
@@ -126,6 +130,21 @@ public final class AuditActionResolver {
         return MODULES.getOrDefault(key, key);
     }
 
+    /** 所有可能写进审计记录的模块名（界面按它们做多语言翻译，见扩展的审计页文案） */
+    public static Set<String> moduleLabels() {
+        return Collections.unmodifiableSet(new HashSet<>(MODULES.values()));
+    }
+
+    /** 所有可能写进审计记录的动作名（不含「方法 路径」形式的兜底值） */
+    public static Set<String> actionLabels() {
+        Set<String> labels = new HashSet<>(ACTIONS.values());
+        labels.addAll(PATH_ACTIONS.values());
+        labels.addAll(CONFIG_TYPE_ACTIONS.values());
+        labels.add(ACTION_UPDATE);
+        labels.add(ACTION_DELETE);
+        return Collections.unmodifiableSet(labels);
+    }
+
     public static boolean hideBody(String path) {
         return BODY_HIDDEN_MODULES.contains(moduleKey(path));
     }
@@ -162,9 +181,9 @@ public final class AuditActionResolver {
         switch (method) {
             case "PUT":
             case "PATCH":
-                return "修改";
+                return ACTION_UPDATE;
             case "DELETE":
-                return "删除";
+                return ACTION_DELETE;
             default:
                 return method + " " + (segments.length > 1 ? segments[segments.length - 1] : "");
         }

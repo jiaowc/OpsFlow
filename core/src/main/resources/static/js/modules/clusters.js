@@ -155,8 +155,7 @@ async function showCreateClusterModal() {
                 body: JSON.stringify(data)
             });
             if (!response.ok) {
-                const text = await response.text();
-                throw new Error(text || t('common.createFailed'));
+                throw new Error(await handleApiError(response));
             }
             notify(t('common.createOk'));
             await loadClusters();
@@ -223,8 +222,7 @@ async function editCluster(id) {
                     body: JSON.stringify(data)
                 });
                 if (!updateResp.ok) {
-                    const text = await updateResp.text();
-                    throw new Error(text || t('common.updateFailed'));
+                    throw new Error(await handleApiError(updateResp));
                 }
                 notify(t('common.updateOk'));
                 await loadClusters();
@@ -250,8 +248,7 @@ async function deleteCluster(id) {
     try {
         const response = await fetch(`/api/cluster/${id}`, { method: 'DELETE' });
         if (!response.ok) {
-            const text = await response.text();
-            throw new Error(text || t('common.deleteFailed'));
+            throw new Error(await handleApiError(response));
         }
         notify(t('common.deleteOk'));
         await loadClusters();
@@ -259,7 +256,7 @@ async function deleteCluster(id) {
             await loadClustersForSelect();
         }
     } catch (error) {
-        notify((t('common.deleteFailed') + ': ') + error.message);
+        notify((t('common.deleteFailed') + ': ') + error.message, 'error');
     }
 }
 window.deleteCluster = deleteCluster;

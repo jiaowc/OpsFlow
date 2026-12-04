@@ -66,7 +66,9 @@ class AuthInterceptorTest {
         ReflectionTestUtils.setField(interceptor, "permissionService", permissionService);
         ReflectionTestUtils.setField(interceptor, "sessionPermissionResolver", resolver);
         userMapper = mock(UserMapper.class);
-        ReflectionTestUtils.setField(interceptor, "userMapper", userMapper);
+        com.opsflow.web.security.SessionAccountChecker checker = new com.opsflow.web.security.SessionAccountChecker();
+        ReflectionTestUtils.setField(checker, "userMapper", userMapper);
+        ReflectionTestUtils.setField(interceptor, "sessionAccountChecker", checker);
         when(userMapper.selectById(7L)).thenReturn(user(1));
     }
 

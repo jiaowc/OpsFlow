@@ -52,7 +52,7 @@ public class DockerBuildStepExecutor implements StepExecutor {
 
             String harbor = resolveHarbor(context);
             if (harbor == null || harbor.isEmpty()) {
-                result.setErrorMessage("镜像仓库地址未配置，请在「凭据与组件」中添加镜像仓库组件（Harbor 或 Docker Registry）");
+                result.setErrorMessage("镜像仓库地址未配置，请在「凭据与集成 → 组件」中添加镜像仓库组件（Harbor 或 Docker Registry）");
                 return result;
             }
             String namespace = resolveNamespace(context);

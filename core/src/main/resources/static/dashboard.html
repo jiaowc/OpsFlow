@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>控制台 - OPSFLOW</title>
+    <title>OPSFLOW</title>
     <link rel="stylesheet" href="/css/style.css">
     <script src="/js/i18n/i18n.js"></script>
     <script src="/js/source-notice.js"></script>
@@ -42,6 +42,10 @@
                 return;
             }
             document.documentElement.dataset.initialSection = match.section;
+            // 标签页标题首屏就按当前页面设置，不先显示「控制台」
+            if (match.titleKey && window.OpsFlowI18n) {
+                document.title = window.OpsFlowI18n.t(match.titleKey) + ' - OPSFLOW';
+            }
             var style = document.createElement('style');
             style.textContent = 'html[data-initial-section="' + match.section + '"] #' + match.section
                 + '-section { display: block; }';
@@ -254,7 +258,7 @@
                         <div class="section-actions">
                             <button id="pipelineHeaderRefreshBtn" class="btn-secondary" onclick="refreshPipelineView()" data-i18n="common.refresh">刷新</button>
                             <button id="pipelineDetailRefreshBtn" class="btn-secondary" style="display:none;" onclick="refreshPipelineView()" data-i18n="common.refresh">刷新</button>
-                            <button id="pipelineCreateBtn" class="btn-primary" data-permission="pipeline:run" onclick="showCreatePipelineTaskModal()" data-i18n="pipeline.form.createTitle">新建 Job</button>
+                            <button id="pipelineCreateBtn" class="btn-primary" data-permission="pipeline:run" onclick="showCreatePipelineTaskModal()" data-i18n="pipeline.form.createTitle">新建流水线任务</button>
                         </div>
                     </div>
                     <nav id="pipelineBreadcrumb" class="page-breadcrumb" style="display:none;" aria-label="breadcrumb"></nav>
@@ -277,7 +281,7 @@
                     <div class="section-header">
                         <div>
                             <h2 data-i18n="menu.projects">项目管理</h2>
-                            <div class="section-subtitle" data-i18n="projects.page.subtitle">项目是服务、流水线、上线任务的隔离边界；成员角色决定可执行的操作</div>
+                            <div class="section-subtitle" data-i18n="projects.page.subtitle">项目是服务和流水线的隔离边界；成员角色决定可执行的操作</div>
                         </div>
                         <div class="section-actions">
                             <button class="btn-secondary" onclick="loadProjects()" data-i18n="common.refresh">刷新</button>
@@ -307,7 +311,7 @@
                     <div class="section-header">
                         <h2 data-i18n="menu.services">服务管理</h2>
                         <div class="section-actions">
-                            <button class="btn-primary" data-permission="service:manage" onclick="showCreateServiceModal()" data-i18n="services.form.createTitle">添加服务</button>
+                            <button class="btn-primary" data-permission="service:manage" onclick="showCreateServiceModal()" data-i18n="services.form.createTitle">新建服务</button>
                         </div>
                     </div>
                     <div class="task-toolbar">
@@ -332,7 +336,7 @@
                                     <th data-i18n="services.form.type">服务类型</th>
                                     <th data-i18n="services.form.component">组件</th>
                                     <th data-i18n="services.table.externalPort">对外端口</th>
-                                    <th class="col-truncate" data-i18n="services.table.gitRepo">Git仓库</th>
+                                    <th class="col-truncate" data-i18n="services.table.gitRepo">Git 仓库</th>
                                     <th data-i18n="services.form.owner">负责人</th>
                                     <th data-i18n="common.status">状态</th>
                                     <th class="col-actions" data-i18n="common.actions">操作</th>
@@ -350,7 +354,7 @@
                     <div class="section-header">
                         <h2 data-i18n="menu.environments">环境配置</h2>
                         <div class="section-actions">
-                            <button class="btn-primary" data-permission="env:manage" onclick="showCreateEnvModal()" data-i18n="environments.form.createTitle">添加环境</button>
+                            <button class="btn-primary" data-permission="env:manage" onclick="showCreateEnvModal()" data-i18n="environments.form.createTitle">新建环境</button>
                         </div>
                     </div>
                     <div class="table-container">
@@ -376,11 +380,11 @@
                     <div class="section-header">
                         <div>
                             <h2 data-i18n="menu.clusters">集群管理</h2>
-                            <div class="section-subtitle" data-i18n="clusters.page.subtitle">管理 K8s 集群，并关联钥匙串中的 Kubeconfig 供部署使用</div>
+                            <div class="section-subtitle" data-i18n="clusters.page.subtitle">管理 K8s 集群，并关联凭据中的 Kubeconfig 供部署使用</div>
                         </div>
                         <div class="section-actions">
                             <button class="btn-secondary" onclick="loadClusters()" data-i18n="common.refresh">刷新</button>
-                            <button class="btn-primary" data-permission="cluster:manage" onclick="showCreateClusterModal()" data-i18n="clusters.form.createTitle">添加集群</button>
+                            <button class="btn-primary" data-permission="cluster:manage" onclick="showCreateClusterModal()" data-i18n="clusters.form.createTitle">新建集群</button>
                         </div>
                     </div>
                     <div class="table-container">
@@ -412,7 +416,7 @@
                     <div class="section-header">
                         <h2 data-i18n="menu.nodes">节点管理</h2>
                         <div class="section-actions">
-                            <button class="btn-primary" data-permission="node:manage" onclick="showCreateNodeModal()" data-i18n="nodes.form.createTitle">添加节点</button>
+                            <button class="btn-primary" data-permission="node:manage" onclick="showCreateNodeModal()" data-i18n="nodes.form.createTitle">新建节点</button>
                         </div>
                     </div>
                     <div class="table-container">
@@ -422,7 +426,7 @@
                                     <th data-i18n="nodes.form.name">节点名称</th>
                                     <th data-i18n="nodes.form.type">节点类型</th>
                                     <th data-i18n="nodes.form.labels">标签</th>
-                                    <th data-i18n="nodes.table.sshAddress">SSH地址</th>
+                                    <th data-i18n="nodes.table.sshAddress">SSH 地址</th>
                                     <th class="col-truncate" data-i18n="nodes.form.workDir">远程工作目录</th>
                                     <th data-i18n="nodes.form.authType">认证方式</th>
                                     <th data-i18n="common.status">状态</th>
@@ -444,15 +448,15 @@
                     
                     <!-- 标签页导航 -->
                     <div class="tab-nav" style="border-bottom: 1px solid #e0e0e0; margin-bottom: 20px;">
-                        <button class="tab-btn active" data-permission="user:manage" onclick="showUserTab('user-list', this)" data-i18n="users.tab.users">用户列表</button>
-                        <button class="tab-btn" data-permission="role:manage" onclick="showUserTab('role-management', this)" data-i18n="users.tab.roles">角色管理</button>
-                        <button class="tab-btn" data-permission="permission:manage" onclick="showUserTab('permission-management', this)" data-i18n="users.tab.permissions">权限管理</button>
+                        <button class="tab-btn active" data-tab="user-list" data-permission="user:manage" onclick="showUserTab('user-list', this)" data-i18n="users.tab.users">用户列表</button>
+                        <button class="tab-btn" data-tab="role-management" data-permission="role:manage" onclick="showUserTab('role-management', this)" data-i18n="users.tab.roles">角色管理</button>
+                        <button class="tab-btn" data-tab="permission-management" data-permission="permission:manage" onclick="showUserTab('permission-management', this)" data-i18n="users.tab.permissions">权限管理</button>
                     </div>
                     
                     <!-- 用户列表标签页 -->
                     <div id="user-list-tab" class="user-tab-content active">
                         <div class="section-actions" style="margin-bottom: 16px;">
-                            <button class="btn-primary" data-permission="user:manage" onclick="showAddUserModal()" data-i18n="users.form.createTitle">添加用户</button>
+                            <button class="btn-primary" data-permission="user:manage" onclick="showAddUserModal()" data-i18n="users.form.createTitle">新建用户</button>
                         </div>
                         <div class="table-container">
                             <table class="data-table">
@@ -479,7 +483,7 @@
                     <!-- 角色管理标签页 -->
                     <div id="role-management-tab" class="user-tab-content">
                         <div class="section-actions" style="margin-bottom: 16px;">
-                            <button class="btn-primary" data-permission="role:manage" onclick="showAddRoleModal()" data-i18n="users.role.createTitle">添加角色</button>
+                            <button class="btn-primary" data-permission="role:manage" onclick="showAddRoleModal()" data-i18n="users.role.createTitle">新建角色</button>
                         </div>
                         <div class="table-container">
                             <table class="data-table">
@@ -503,7 +507,7 @@
                     <!-- 权限管理标签页 -->
                     <div id="permission-management-tab" class="user-tab-content">
                         <div class="section-actions" style="margin-bottom: 16px;">
-                            <button class="btn-primary" data-permission="permission:manage" onclick="showAddPermissionModal()" data-i18n="users.permission.createTitle">添加权限</button>
+                            <button class="btn-primary" data-permission="permission:manage" onclick="showAddPermissionModal()" data-i18n="users.permission.createTitle">新建权限</button>
                         </div>
                         <div class="table-container">
                             <table class="data-table">
@@ -535,8 +539,8 @@
                     <div class="system-config-tabs">
                         <div class="tab-buttons">
                             <button class="tab-btn active" data-tab="step-def" data-order="10" data-i18n="system.pipelineConfig.tab.steps">步骤管理</button>
-                            <button class="tab-btn" data-tab="pipeline-mgmt" data-order="20" data-i18n="system.pipelineConfig.tab.pipelines">流水线管理</button>
-                            <button class="tab-btn" data-tab="template" data-order="30" data-i18n="system.pipelineConfig.tab.templates">模版管理</button>
+                            <button class="tab-btn" data-tab="pipeline-mgmt" data-order="20" data-i18n="system.pipelineConfig.tab.pipelines">流水线模版</button>
+                            <button class="tab-btn" data-tab="template" data-order="30" data-i18n="system.pipelineConfig.tab.templates">文件模版</button>
                             <button class="tab-btn" data-tab="pipeline-view" data-order="40" data-i18n="system.pipelineConfig.tab.views">视图管理</button>
                         </div>
                         <div class="tab-content">
@@ -565,7 +569,7 @@
                             <div id="pipeline-mgmt-config" class="config-panel">
                                                             <div class="section-header" style="margin-bottom: 20px;">
                                                                 <div class="section-subtitle" data-i18n="system.pipeline.subtitle">定义 CI/CD 流水线步骤与执行节点</div>
-                                                                <button class="btn-primary" id="addPipelineBtn" data-i18n="template.action.add">添加模版</button>
+                                                                <button class="btn-primary" id="addPipelineBtn" data-i18n="system.pipeline.createTitle">新建流水线模版</button>
                                                             </div>
                                                             <div class="table-container">
                                                                 <table class="data-table">
@@ -667,7 +671,7 @@
                             <div id="pipeline-view-config" class="config-panel">
                                                             <div class="section-header" style="margin-bottom: 20px;">
                                                                 <h3 data-i18n="system.pipelineConfig.tab.views">视图管理</h3>
-                                                                <button class="btn-primary" id="addPipelineViewBtn" data-i18n="pipeline.view.add">添加视图</button>
+                                                                <button class="btn-primary" id="addPipelineViewBtn" data-i18n="pipeline.view.add">新建视图</button>
                                                             </div>
                                                             <div class="section-subtitle" style="margin-bottom: 16px;" data-i18n="pipeline.view.subtitle">按环境筛选流水线任务，并为角色分配可见视图；在「工作视图」页通过 Tab 切换</div>
                                                             <div class="table-container">
@@ -700,21 +704,21 @@
                     </div>
                     <div class="system-config-tabs">
                         <div class="tab-buttons">
-                            <button class="tab-btn active" data-tab="keychain" data-order="10" data-permission="credential:manage" data-i18n="keychain.tab.keychain">钥匙串</button>
+                            <button class="tab-btn active" data-tab="keychain" data-order="10" data-permission="credential:manage" data-i18n="keychain.tab.keychain">凭据</button>
                             <button class="tab-btn" data-tab="component" data-order="20" data-permission="credential:manage" data-i18n="keychain.tab.components">组件</button>
                         </div>
                         <div class="tab-content">
                             <div id="keychain-config" class="config-panel active">
                                                             <div class="section-header" style="margin-bottom: 20px;">
-                                                                <h3 data-i18n="keychain.tab.keychain">钥匙串</h3>
-                                                                <button class="btn-primary" id="addCredentialBtn" data-i18n="keychain.form.createTitle">添加钥匙</button>
+                                                                <h3 data-i18n="keychain.tab.keychain">凭据</h3>
+                                                                <button class="btn-primary" id="addCredentialBtn" data-i18n="keychain.form.createTitle">添加凭据</button>
                                                             </div>
                                                             <div class="table-container">
                                                                 <table class="data-table">
                                                                     <thead>
                                                                         <tr>
-                                                                            <th data-i18n="keychain.form.name">钥匙名称</th>
-                                                                            <th data-i18n="keychain.form.type">凭证类型</th>
+                                                                            <th data-i18n="keychain.form.name">凭据名称</th>
+                                                                            <th data-i18n="keychain.form.type">凭据类型</th>
                                                                             <th class="col-wrap" data-i18n="common.description">描述</th>
                                                                             <th data-i18n="common.status">状态</th>
                                                                             <th class="col-actions" data-i18n="common.actions">操作</th>
@@ -824,7 +828,7 @@
                                     </div>
                                     <div id="ldapTestResult" style="display:none;margin:8px 0;padding:10px 12px;border-radius:6px;font-size:13px;white-space:pre-wrap;"></div>
                                     <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                                        <button type="button" class="btn-secondary" onclick="testLdapConnection()" data-i18n="ldap.action.test">测试连接</button>
+                                        <button type="button" class="btn-secondary" onclick="testLdapConnection(this)" data-i18n="ldap.action.test">测试连接</button>
                                         <button type="submit" class="btn-primary" data-i18n="ldap.action.save">保存配置</button>
                                     </div>
                                 </form>
@@ -848,7 +852,7 @@
                         <div class="tab-content">
                             <div id="two-factor-config" class="config-panel active">
                                 <h3 data-i18n="security.tab.twoFactor">两步验证</h3>
-                                <p class="config-intro" data-i18n="security.twoFactor.intro">登录时除了密码，还要输入手机验证器 App 里的 6 位动态码。只对账号密码登录和 LDAP 登录生效，单点登录不要求动态码。</p>
+                                <p class="config-intro" data-i18n="security.twoFactor.intro">登录时除了密码，还要输入手机验证器 App 里的 6 位动态码。只对本地账号和 LDAP 账号生效，这类账号用单点登录时同样要输入动态码。</p>
                                 <form id="securityTwoFactorForm" class="config-form" onsubmit="saveSecurityTwoFactor(event)" style="max-width:760px;">
                                     <div class="security-summary" id="securityTwoFactorSummary" aria-live="polite"></div>
                                     <fieldset class="policy-options">
@@ -902,7 +906,7 @@
                         <button type="button" class="overview-kpi" data-jump="pipeline" id="kpiRunningJobs">
                             <div class="overview-kpi-label" data-i18n="statistics.kpi.runningJobs">运行中流水线</div>
                             <div class="overview-kpi-value" id="statRunningJobs">-</div>
-                            <div class="overview-kpi-hint">BUILDING / DEPLOYING</div>
+                            <div class="overview-kpi-hint" data-i18n="statistics.kpi.runningHint">构建中 / 部署中</div>
                         </button>
                         <button type="button" class="overview-kpi" data-jump="pipeline" id="kpiTodayFailed">
                             <div class="overview-kpi-label" data-i18n="statistics.kpi.todayFailed">今日失败</div>
