@@ -12,6 +12,7 @@ import com.opsflow.dao.mapper.PipelineMapper;
 import com.opsflow.dao.model.BuildJob;
 import com.opsflow.dao.model.Env;
 import com.opsflow.dao.model.Pipeline;
+import com.opsflow.spi.ProdDeployPolicy;
 import com.opsflow.support.MockInjector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,11 +27,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -204,5 +208,51 @@ class PipelineRollbackServiceTest {
     void managedJobIsNotRollbackable() {
         latest.setDeployTaskId(5L);
         assertFalse(service.canRollback(latest));
+    }
+
+    /** 生产环境回滚要先经过生产部署策略（企业版强制模式下没有生产部署权限的人被拒），且在二次确认之前 */
+    private ProdDeployPolicy rejectingRollbackPolicy() {
+        Env prod = new Env();
+        prod.setId(1L);
+        prod.setName("prod");
+        prod.setEnvType("prod");
+        EnvMapper envMapper = MockInjector.field(service, "envMapper");
+        when(envMapper.selectById(1L)).thenReturn(prod);
+        ProdDeployPolicy policy = mock(ProdDeployPolicy.class);
+        doThrow(new BusinessException("策略拒绝回滚")).when(policy)
+                .checkDirectDeploy(eq(prod), eq(ProdDeployPolicy.Trigger.valueOf("ROLLBACK")));
+        ReflectionTestUtils.setField(service, "prodDeployPolicy", policy);
+        return policy;
+    }
+
+    @Test
+    void prodRollbackIsCheckedByProdDeployPolicyBeforeConfirm() {
+        rejectingRollbackPolicy();
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.rollbackPipelineJob(31L, rollbackTo(29L)));
+        assertEquals("策略拒绝回滚", e.getMessage(), "先按策略拒绝，不让用户先确认再被拒");
+        verify(buildJobMapper, never()).insert(any(BuildJob.class));
+        verify(runner, never()).launchJob(any());
+    }
+
+    @Test
+    void rollbackCandidatesShowThePolicyReason() {
+        rejectingRollbackPolicy();
+        BusinessException e = assertThrows(BusinessException.class, () -> service.listRollbackCandidates(31L));
+        assertEquals("策略拒绝回滚", e.getMessage(), "打开回滚弹窗就显示原因");
+    }
+
+    @Test
+    void rollbackIsRejectedWhenTheEnvWasDeleted() {
+        EnvMapper envMapper = MockInjector.field(service, "envMapper");
+        when(envMapper.selectById(1L)).thenReturn(null);
+
+        BusinessException listError = assertThrows(BusinessException.class, () -> service.listRollbackCandidates(31L));
+        BusinessException rollbackError = assertThrows(BusinessException.class,
+                () -> service.rollbackPipelineJob(31L, rollbackTo(29L)));
+
+        assertTrue(listError.getMessage().contains("已被删除"), listError.getMessage());
+        assertTrue(rollbackError.getMessage().contains("已被删除"), rollbackError.getMessage());
+        verify(buildJobMapper, never()).insert(any(BuildJob.class));
     }
 }

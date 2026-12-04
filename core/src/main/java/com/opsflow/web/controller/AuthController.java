@@ -6,11 +6,11 @@ import com.opsflow.common.util.PasswordPolicy;
 import com.opsflow.dao.mapper.UserMapper;
 import com.opsflow.dao.model.User;
 import com.opsflow.integration.ldap.LdapLoginService;
-import com.opsflow.service.PermissionService;
 import com.opsflow.service.TwoFactorService;
 import com.opsflow.web.security.LoginAttemptGuard;
-import com.opsflow.web.security.LoginSessionBinder;
+import com.opsflow.web.security.SessionAccountChecker;
 import com.opsflow.web.security.SessionPermissionResolver;
+import com.opsflow.web.security.TwoFactorLoginGate;
 import com.opsflow.web.security.TwoFactorSession;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.StringUtils;
@@ -20,7 +20,6 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -34,13 +33,14 @@ import java.util.Map;
 public class AuthController {
 
     /** session 标记：本地用户使用弱口令登录，必须先改密（AuthInterceptor 据此拦截其他 API） */
-    public static final String MUST_CHANGE_PASSWORD_KEY = "mustChangePassword";
+    public static final String MUST_CHANGE_PASSWORD_KEY = TwoFactorLoginGate.MUST_CHANGE_PASSWORD;
+
+    /** session 计数：修改密码时旧密码连续输错的次数，达到上限作废会话 */
+    static final String CHANGE_PASSWORD_FAILURES_KEY = "changePasswordFailures";
+    static final int MAX_CHANGE_PASSWORD_FAILURES = 5;
 
     @Autowired
     private UserMapper userMapper;
-
-    @Autowired
-    private PermissionService permissionService;
 
     @Autowired
     private LdapLoginService ldapLoginService;
@@ -52,10 +52,13 @@ public class AuthController {
     private SessionPermissionResolver sessionPermissionResolver;
 
     @Autowired
-    private LoginSessionBinder loginSessionBinder;
+    private TwoFactorLoginGate twoFactorLoginGate;
 
     @Autowired
     private TwoFactorService twoFactorService;
+
+    @Autowired
+    private SessionAccountChecker sessionAccountChecker;
 
     /** 测试里替换成固定时间 */
     private java.util.function.LongSupplier clock = System::currentTimeMillis;
@@ -79,13 +82,20 @@ public class AuthController {
         String trimmedUsername = username.trim();
         long lockedSeconds = loginAttemptGuard.lockedSeconds(trimmedUsername);
         if (lockedSeconds > 0) {
-            result.put("success", false);
-            result.put("message", "登录失败次数过多，请 " + ((lockedSeconds + 59) / 60) + " 分钟后再试");
-            return result;
+            return lockedResult(lockedSeconds);
         }
 
         User user = userMapper.selectOne(
                 new QueryWrapper<User>().eq("username", trimmedUsername).last("LIMIT 1"));
+        // 库按 utf8mb4_unicode_ci 比较，「ädmin」「ａｄｍｉｎ」也会查到 admin：查到用户后按库里的用户名计数，
+        // 否则每个变体各有一份失败次数，可以绕过锁定
+        String lockKey = lockKey(trimmedUsername, user);
+        if (!lockKey.equals(trimmedUsername)) {
+            lockedSeconds = loginAttemptGuard.lockedSeconds(lockKey);
+            if (lockedSeconds > 0) {
+                return lockedResult(lockedSeconds);
+            }
+        }
 
         // 本地已有非 ldap 来源的同名账号只验本地密码；来源为 ldap、或本地没有且已启用 LDAP 时走 LDAP
         boolean viaLdap = ldapLoginService.shouldUseLdap(user);
@@ -93,7 +103,7 @@ public class AuthController {
             LdapLoginService.Outcome outcome = ldapLoginService.login(trimmedUsername, password, user);
             if (!outcome.isSuccess()) {
                 if (outcome.countsAsFailure()) {
-                    loginAttemptGuard.recordFailure(trimmedUsername);
+                    loginAttemptGuard.recordFailure(lockKey);
                 }
                 result.put("success", false);
                 result.put("message", outcome.getMessage());
@@ -101,7 +111,7 @@ public class AuthController {
             }
             user = outcome.getUser();
         } else if (user == null || !PasswordHasher.matches(password, user.getPassword())) {
-            loginAttemptGuard.recordFailure(trimmedUsername);
+            loginAttemptGuard.recordFailure(lockKey);
             result.put("success", false);
             result.put("message", "用户名或密码错误");
             return result;
@@ -120,16 +130,9 @@ public class AuthController {
         }
         boolean mustChangePassword = isLocalUser(user) && PasswordPolicy.isWeak(user.getUsername(), password);
 
-        TwoFactorService.Policy policy = twoFactorService.policy();
-        boolean eligible = policy != TwoFactorService.Policy.OFF && twoFactorService.isEligible(user);
-        if (eligible && twoFactorService.isEnrolled(user.getId())) {
+        if (twoFactorLoginGate.start(request, user, mustChangePassword, clock.getAsLong())
+                == TwoFactorLoginGate.Outcome.NEED_CODE) {
             // 还差动态码：不绑定会话，也不清零失败次数（第二步通过后才算登录成功）
-            HttpSession session = freshSession(request);
-            session.setAttribute(TwoFactorSession.PENDING_USER_ID, user.getId());
-            session.setAttribute(TwoFactorSession.PENDING_USERNAME, user.getUsername());
-            session.setAttribute(TwoFactorSession.PENDING_AT, clock.getAsLong());
-            session.setAttribute(TwoFactorSession.PENDING_ATTEMPTS, 0);
-            session.setAttribute(TwoFactorSession.PENDING_MUST_CHANGE_PASSWORD, mustChangePassword);
             result.put("success", false);
             result.put("step", "two_factor");
             result.put("username", user.getUsername());
@@ -138,8 +141,8 @@ public class AuthController {
         }
 
         loginAttemptGuard.recordSuccess(trimmedUsername);
-        boolean mustEnroll = eligible && policy == TwoFactorService.Policy.REQUIRED;
-        return completeLogin(request, user, mustChangePassword, mustEnroll);
+        loginAttemptGuard.recordSuccess(user.getUsername());
+        return loginResult(request.getSession(false), user);
     }
 
     /**
@@ -165,10 +168,7 @@ public class AuthController {
         long lockedSeconds = loginAttemptGuard.lockedSeconds(username);
         if (lockedSeconds > 0) {
             TwoFactorSession.clearPending(session);
-            Map<String, Object> locked = new HashMap<>();
-            locked.put("success", false);
-            locked.put("message", "登录失败次数过多，请 " + ((lockedSeconds + 59) / 60) + " 分钟后再试");
-            return locked;
+            return lockedResult(lockedSeconds);
         }
         User user = userMapper.selectById((Long) pendingId);
         if (user == null || (user.getStatus() != null && user.getStatus() == 0)) {
@@ -207,7 +207,7 @@ public class AuthController {
         boolean mustChangePassword = Boolean.TRUE.equals(session.getAttribute(TwoFactorSession.PENDING_MUST_CHANGE_PASSWORD));
         TwoFactorSession.clearPending(session);
         loginAttemptGuard.recordSuccess(username);
-        Map<String, Object> result = completeLogin(request, user, mustChangePassword, false);
+        Map<String, Object> result = loginResult(twoFactorLoginGate.login(request, user, mustChangePassword, false), user);
         if (v == TwoFactorService.Verification.RECOVERY_OK) {
             request.getSession().setAttribute(TwoFactorSession.RECOVERY_USED, Boolean.TRUE);
             result.put("recoveryCodeUsed", true);
@@ -216,20 +216,41 @@ public class AuthController {
         return result;
     }
 
-    /** 绑定会话并组装登录成功的返回 */
-    private Map<String, Object> completeLogin(HttpServletRequest request, User user,
-                                              boolean mustChangePassword, boolean mustEnroll) {
-        HttpSession session = rotateSession(request);
-        bindSession(session, user.getUsername(), user.getId(),
-                permissionService.listRoleCodesByUserId(user.getId()),
-                permissionService.listPermissionCodesByUserId(user.getId()));
-        if (mustChangePassword) {
-            session.setAttribute(MUST_CHANGE_PASSWORD_KEY, Boolean.TRUE);
+    /**
+     * 查询当前会话是否在等第二步（动态码）。单点登录回跳到 {@code /index.html?two_factor=1} 后，登录页用它取用户名并显示动态码表单。
+     * <p>有未超时的待验证状态时返回 {@code {success:true, username}}，否则返回 two_factor.expired。只读，不计尝试次数。</p>
+     */
+    @GetMapping("/two-factor/pending")
+    public Map<String, Object> pendingTwoFactor(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        Object pendingId = session != null ? session.getAttribute(TwoFactorSession.PENDING_USER_ID) : null;
+        Object at = session != null ? session.getAttribute(TwoFactorSession.PENDING_AT) : null;
+        if (!(pendingId instanceof Long) || !(at instanceof Long)
+                || clock.getAsLong() - (Long) at > TwoFactorSession.PENDING_TTL_MILLIS) {
+            return twoFactorFail("two_factor.expired", "验证已超时，请重新登录");
         }
-        if (mustEnroll) {
-            session.setAttribute(TwoFactorSession.MUST_ENROLL, Boolean.TRUE);
-        }
+        Map<String, Object> result = new HashMap<>();
+        result.put("success", true);
+        result.put("username", session.getAttribute(TwoFactorSession.PENDING_USERNAME));
+        return result;
+    }
 
+    /** 失败计数用的用户名：查到用户时用库里的用户名，查不到时用输入的 */
+    private static String lockKey(String input, User user) {
+        return user != null && StringUtils.hasText(user.getUsername()) ? user.getUsername().trim() : input;
+    }
+
+    private static Map<String, Object> lockedResult(long lockedSeconds) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("success", false);
+        result.put("message", "登录失败次数过多，请 " + ((lockedSeconds + 59) / 60) + " 分钟后再试");
+        return result;
+    }
+
+    /** 组装登录成功的返回（会话已由 {@link TwoFactorLoginGate} 绑定） */
+    private static Map<String, Object> loginResult(HttpSession session, User user) {
+        boolean mustChangePassword = Boolean.TRUE.equals(session.getAttribute(MUST_CHANGE_PASSWORD_KEY));
+        boolean mustEnroll = Boolean.TRUE.equals(session.getAttribute(TwoFactorSession.MUST_ENROLL));
         Map<String, Object> result = new HashMap<>();
         result.put("success", true);
         result.put(MUST_CHANGE_PASSWORD_KEY, mustChangePassword);
@@ -261,24 +282,6 @@ public class AuthController {
         return result;
     }
 
-    /** 进入第二步前换一个全新的 session：丢掉旧会话里可能残留的登录身份，也防会话固定 */
-    private static HttpSession freshSession(HttpServletRequest request) {
-        HttpSession old = request.getSession(false);
-        if (old != null) {
-            old.invalidate();
-        }
-        return request.getSession(true);
-    }
-
-    /**
-     * 认证成功后更换 session ID，防止会话固定攻击
-     */
-    private HttpSession rotateSession(HttpServletRequest request) {
-        HttpSession session = request.getSession(true);
-        request.changeSessionId();
-        return session;
-    }
-
     /**
      * 获取当前用户信息（含角色与权限码）
      */
@@ -290,18 +293,16 @@ public class AuthController {
         Boolean authenticated = (Boolean) session.getAttribute("authenticated");
 
         Object uid = session.getAttribute("userId");
-        User user = Boolean.TRUE.equals(authenticated) && username != null && uid instanceof Long
-                ? userMapper.selectById((Long) uid) : null;
-        if (user != null && user.getStatus() != null && user.getStatus() != 1) {
-            user = null;
-        }
-        if (Boolean.TRUE.equals(authenticated) && uid != null && user == null) {
-            // 登录后被禁用或删除：这个接口不经过 AuthInterceptor 的登录校验，要自己作废会话，
+        if (Boolean.TRUE.equals(authenticated) && uid != null
+                && sessionAccountChecker.check(session) != SessionAccountChecker.Status.OK) {
+            // 登录后被禁用、删除，或改过密码、两步验证：这个接口不经过 AuthInterceptor 的登录校验，要自己作废会话，
             // 否则页面刷新时还会把它当成已登录
             session.invalidate();
             result.put("authenticated", false);
             return result;
         }
+        User user = Boolean.TRUE.equals(authenticated) && username != null && uid instanceof Long
+                ? userMapper.selectById((Long) uid) : null;
 
         if (user != null) {
             sessionPermissionResolver.resolvePermissions(session);
@@ -349,8 +350,22 @@ public class AuthController {
             result.put("message", "旧密码和新密码不能为空");
             return result;
         }
+        // 旧密码连错和登录失败共用锁定计数：拿到会话的人不能借这个接口无限试原密码，换会话接着试也一样
+        long lockedSeconds = loginAttemptGuard.lockedSeconds(user.getUsername());
+        if (lockedSeconds > 0) {
+            return lockedResult(lockedSeconds);
+        }
         if (!PasswordHasher.matches(oldPassword, user.getPassword())) {
-            result.put("message", "旧密码不正确");
+            loginAttemptGuard.recordFailure(user.getUsername());
+            Object n = session.getAttribute(CHANGE_PASSWORD_FAILURES_KEY);
+            int failures = (n instanceof Integer ? (Integer) n : 0) + 1;
+            if (failures >= MAX_CHANGE_PASSWORD_FAILURES) {
+                session.invalidate();
+                result.put("message", "旧密码连续输错次数过多，请重新登录");
+                return result;
+            }
+            session.setAttribute(CHANGE_PASSWORD_FAILURES_KEY, failures);
+            result.put("message", "旧密码不正确，还可以再试 " + (MAX_CHANGE_PASSWORD_FAILURES - failures) + " 次");
             return result;
         }
         if (newPassword.length() < PasswordPolicy.MIN_LENGTH) {
@@ -371,6 +386,10 @@ public class AuthController {
         update.setPassword(PasswordHasher.hash(newPassword));
         userMapper.updateById(update);
         session.removeAttribute(MUST_CHANGE_PASSWORD_KEY);
+        session.removeAttribute(CHANGE_PASSWORD_FAILURES_KEY);
+        loginAttemptGuard.recordSuccess(user.getUsername());
+        // 怀疑密码泄露时改密码：其他已登录的会话作废，当前会话保持登录
+        sessionAccountChecker.revokeOtherSessions(user.getId(), session);
 
         result.put("success", true);
         result.put("message", "密码修改成功");
@@ -409,10 +428,5 @@ public class AuthController {
         result.put("success", true);
         result.put("message", "退出成功");
         return result;
-    }
-
-    private void bindSession(HttpSession session, String username, Long userId,
-                             List<String> roles, List<String> permissions) {
-        loginSessionBinder.bind(session, username, userId, roles, permissions);
     }
 }

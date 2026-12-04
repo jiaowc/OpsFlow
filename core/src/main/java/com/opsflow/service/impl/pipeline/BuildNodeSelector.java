@@ -36,11 +36,15 @@ public class BuildNodeSelector {
         }
 
         BuildNode bestNode = null;
+        BuildNode firstExisting = null;
         double bestScore = Double.MAX_VALUE;
         for (Long nodeId : candidateIds) {
             BuildNode node = buildNodeMapper.selectById(nodeId);
             if (node == null) {
                 continue;
+            }
+            if (firstExisting == null) {
+                firstExisting = node;
             }
             double score = readNodeLoadScore(node);
             if (score < bestScore) {
@@ -52,6 +56,11 @@ public class BuildNodeSelector {
             log.info("多构建节点调度选择低负载节点: {}({}), score={}", bestNode.getName(), bestNode.getHost(), bestScore);
             return bestNode.getId();
         }
+        // 都读不到负载时选第一个还存在的节点（SSH 不通会让步骤失败）；不能选已删除的节点
+        if (firstExisting != null) {
+            return firstExisting.getId();
+        }
+        // 全部已删除：返回第一个，执行时报「节点已被删除」，不会改在本机执行
         return candidateIds.get(0);
     }
 
@@ -60,7 +69,8 @@ public class BuildNodeSelector {
         return ids.isEmpty() ? null : ids.get(0);
     }
 
-    List<Long> parseBuildNodeIds(String buildNodeIds) {
+    /** 解析逗号分隔的节点 ID：跳过空白、非数字和重复项，保持原顺序 */
+    public static List<Long> parseBuildNodeIds(String buildNodeIds) {
         List<Long> ids = new ArrayList<>();
         if (buildNodeIds != null && !buildNodeIds.trim().isEmpty()) {
             for (String part : buildNodeIds.split(",")) {

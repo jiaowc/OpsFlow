@@ -178,9 +178,14 @@ function isRegistryComponentType(type) {
 }
 
 function componentTypeOptionsHtml(selected) {
-    return COMPONENT_TYPES.map(o =>
+    const html = COMPONENT_TYPES.map(o =>
         `<option value="${escapeHtml(o.value)}"${o.value === selected ? ' selected' : ''}>${escapeHtml(o.label)}</option>`
     ).join('');
+    // 组件类型没有登记（例如扩展已停用）：保留原值，保存时不会被改成 GitLab
+    if (selected && !COMPONENT_TYPES.some(o => o.value === selected)) {
+        return html + keptOptionHtml(selected, selected, 'unknown');
+    }
+    return html;
 }
 
 // 访问地址下方的提示：随组件类型变化
@@ -263,9 +268,14 @@ async function loadComponents() {
                 checkAllComponents(components);
                 return;
             }
+        } else {
+            renderListLoadFailed(componentList, 6, await handleApiError(response));
+            return;
         }
     } catch (error) {
         console.error('Load components error:', error);
+        renderListLoadFailed(componentList, 6, error.message);
+        return;
     }
     
     componentList.innerHTML = ('<tr><td colspan="6" style="text-align: center; padding: 40px; color: var(--text-4);">' + t('system.component.empty') + '</td></tr>');
@@ -343,7 +353,8 @@ function renderComponentList(components) {
             'token': 'Token',
             'oauth': 'OAuth',
             'kubeconfig': t('system.component.authKubeconfig'),
-            'ssh_key': t('system.component.authSshKey')
+            'ssh_key': t('system.component.authSshKey'),
+            'none': t('keychain.authType.none')
         }[component.authType] || component.authType;
         const authDisplay = component.credentialName
             ? `${t('system.component.keychain')}: ${component.credentialName}`
@@ -639,7 +650,7 @@ async function deleteComponent(id) {
             notify(t('common.deleteOk'));
             window.loadComponents();
         } else {
-            notify(t('common.deleteFailed'));
+            notify(t('common.deleteFailed') + ': ' + await handleApiError(response), 'error');
         }
     } catch (error) {
         notify((t('common.deleteFailed') + ': ') + error.message);
@@ -747,7 +758,7 @@ function renderPipelineBuildNodeMultiSelect(pipeline) {
             const host = n.host ? ` (${n.host})` : '';
             return `<span class="tag-item" data-node-id="${n.id}">
                 ${escapeHtml(n.name)}${escapeHtml(host)}
-                <span class="tag-item-remove" onclick="removePipelineBuildNode(event, '${n.id}')">×</span>
+                <span class="tag-item-remove" onclick="removePipelineBuildNode(event, ${escapeHtml(JSON.stringify(String(n.id)))})">×</span>
             </span>`;
         }).join('')
         : ('<span class="tag-placeholder">' + t('system.pipeline.buildNodesPlaceholder') + '</span>');
@@ -811,7 +822,7 @@ function syncPipelineBuildNodeSelection() {
         const host = cb.dataset.host ? ` (${cb.dataset.host})` : '';
         return `<span class="tag-item" data-node-id="${escapeHtml(cb.value)}">
             ${escapeHtml(name)}${escapeHtml(host)}
-            <span class="tag-item-remove" onclick="removePipelineBuildNode(event, '${escapeHtml(cb.value)}')">×</span>
+            <span class="tag-item-remove" onclick="removePipelineBuildNode(event, ${escapeHtml(JSON.stringify(cb.value))})">×</span>
         </span>`;
     }).join('');
 }
@@ -899,7 +910,10 @@ function resolvePipelineFormPhases(steps) {
 
 function collectPipelineFormData(form) {
     const steps = window.collectPipelineSteps();
-    if (!steps || steps.length === 0) {
+    if (steps === null) {
+        return null;
+    }
+    if (steps.length === 0) {
         notify(t('system.pipeline.msg.noSteps'));
         return null;
     }
@@ -968,8 +982,10 @@ function collectPipelineFormData(form) {
 
 async function initDefaultPipelineSteps() {
     const defs = await (typeof window.loadPipelineStepDefs === 'function' ? window.loadPipelineStepDefs(true) : Promise.resolve([]));
-    const ciDefs = defs.filter(d => d.phase === 'ci').sort((a, b) => a.id - b.id);
-    const cdDefs = defs.filter(d => d.phase === 'cd').sort((a, b) => a.id - b.id);
+    // 默认步骤只取启用的步骤定义：已停用的在下拉框里会标「（已停用）」，不应出现在新建的模版里
+    const enabledDefs = defs.filter(d => d.status === 1 || d.status == null);
+    const ciDefs = enabledDefs.filter(d => d.phase === 'ci').sort((a, b) => a.id - b.id);
+    const cdDefs = enabledDefs.filter(d => d.phase === 'cd').sort((a, b) => a.id - b.id);
     for (const def of ciDefs) {
         await window.addPipelineStepRef('ci', def.id);
     }
@@ -996,6 +1012,9 @@ async function loadPipelineStepsFromConfig(steps) {
                     parameters: step.parameters || {},
                     timeoutSeconds: step.timeoutSeconds != null ? step.timeoutSeconds : null
                 });
+            } else {
+                // 找不到对应的步骤定义：照样加一行并标「（已不存在）」，保存时拦下，不悄悄丢掉
+                await window.addPipelineStepRef(phase, null, null, step.stepType);
             }
         }
     }
@@ -1024,7 +1043,7 @@ async function loadPipelines() {
                 pipelineList.innerHTML = ('<tr><td colspan="5" style="text-align: center; padding: 40px; color: var(--text-4);">' + t('system.pipeline.empty') + '</td></tr>');
             }
         } else {
-            const errorText = await response.text();
+            const errorText = await handleApiError(response);
             pipelineList.innerHTML = ('<tr><td colspan="5" style="text-align: center; padding: 40px; color: #dc2626;">' + t('common.loadFailed') + ': ') + escapeHtml(errorText || t('common.unknownError')) + '</td></tr>';
         }
     } catch (error) {
@@ -1098,25 +1117,32 @@ function formatPipelineStepsInline(stepNames, phase) {
     ).join('<span class="pipeline-step-arrow">→</span>');
 }
 
-function formatPipelineFlowHtml(buildNodeName, deployNodeName, ciSteps, cdSteps) {
-    return `
-        <div class="pipeline-flow">
-            <div class="pipeline-flow-tracks">
+/** 流水线模版示意图：pipelineType 为 ci / cd 时只画对应的段；cicd 或旧数据没有类型时两段都画 */
+function formatPipelineFlowHtml(buildNodeName, deployNodeName, ciSteps, cdSteps, pipelineType) {
+    const showCi = pipelineType !== 'cd';
+    const showCd = pipelineType !== 'ci';
+    const ciTrack = `
                 <div class="pipeline-flow-track pipeline-flow-ci">
                     <div class="pipeline-flow-track-header">
                         <span class="pipeline-flow-badge pipeline-flow-badge-ci">CI</span>
                         <span class="pipeline-flow-node" title="${t('system.pipeline.flowBuildNode')}">${escapeHtml(buildNodeName || '-')}</span>
                     </div>
                     <div class="pipeline-flow-track-steps">${/* html-safe: 函数内已转义 */ formatPipelineStepsInline(ciSteps, 'ci')}</div>
-                </div>
-                <span class="pipeline-flow-divider" title="${t('system.pipeline.flowDivider')}">▸</span>
+                </div>`;
+    const cdTrack = `
                 <div class="pipeline-flow-track pipeline-flow-cd">
                     <div class="pipeline-flow-track-header">
                         <span class="pipeline-flow-badge pipeline-flow-badge-cd">CD</span>
                         <span class="pipeline-flow-node" title="${t('system.pipeline.flowDeployNode')}">${escapeHtml(deployNodeName || '-')}</span>
                     </div>
                     <div class="pipeline-flow-track-steps">${/* html-safe: 函数内已转义 */ formatPipelineStepsInline(cdSteps, 'cd')}</div>
-                </div>
+                </div>`;
+    const divider = showCi && showCd
+        ? `<span class="pipeline-flow-divider" title="${t('system.pipeline.flowDivider')}">▸</span>`
+        : '';
+    return `
+        <div class="pipeline-flow">
+            <div class="pipeline-flow-tracks">${/* html-safe: 上面拼好的固定结构，变量已转义 */ (showCi ? ciTrack : '') + divider + (showCd ? cdTrack : '')}
             </div>
         </div>
     `;
@@ -1142,7 +1168,7 @@ function renderPipelineList(pipelines) {
             <tr>
                 <td>${escapeHtml(pipeline.name || '-')}</td>
                 <td>${pipelineTypeBadgeHtml(pipeline.pipelineType)}</td>
-                <td class="pipeline-flow-cell">${formatPipelineFlowHtml(pipeline.buildNodeName, pipeline.deployNodeName, ciSteps, cdSteps)}</td>
+                <td class="pipeline-flow-cell">${formatPipelineFlowHtml(pipeline.buildNodeName, pipeline.deployNodeName, ciSteps, cdSteps, pipeline.pipelineType)}</td>
                 <td>${statusText}</td>
                 <td>
                     <div class="table-actions">
@@ -1154,6 +1180,7 @@ function renderPipelineList(pipelines) {
             </tr>
         `;
     }).join('');
+    bindOverflowHints(pipelineList);
 }
 window.renderPipelineList = renderPipelineList;
 
@@ -1209,6 +1236,11 @@ async function showAddPipelineModal() {
             notify(t('system.pipeline.msg.formMissing'));
             return;
         }
+        // 默认步骤还在逐个加载：现在保存只会带上已加载出来的几步
+        if (isFilling(form)) {
+            notify(t('common.stillLoading'), 'warning');
+            return;
+        }
         
         const data = collectPipelineFormData(form);
         if (!data) return;
@@ -1238,9 +1270,11 @@ async function showAddPipelineModal() {
         }
     });
     
-    setTimeout(async () => {
+    // 步骤在弹窗显示后才逐个异步加进来：加载期间表单带 data-filling，保存时拦下（见 utils.js withFilling）
+    withFilling(document.getElementById('createPipelineForm'), async () => {
+        await new Promise(resolve => setTimeout(resolve, 100));
         await initDefaultPipelineSteps();
-    }, 100);
+    }).catch(error => console.error('Init pipeline steps error:', error));
 }
 window.showAddPipelineModal = showAddPipelineModal;
 
@@ -1351,6 +1385,11 @@ async function showEditPipelineModal(pipeline) {
             notify(t('system.pipeline.msg.formMissing'));
             return;
         }
+        // 原有步骤还在逐个加载：现在保存会把没加载出来的步骤丢掉
+        if (isFilling(form)) {
+            notify(t('common.stillLoading'), 'warning');
+            return;
+        }
         
         const data = collectPipelineFormData(form);
         if (!data) return;
@@ -1379,13 +1418,15 @@ async function showEditPipelineModal(pipeline) {
         }
     });
     
-    setTimeout(async () => {
+    // 步骤在弹窗显示后才逐个异步加进来：加载期间表单带 data-filling，保存时拦下（见 utils.js withFilling）
+    withFilling(document.getElementById('editPipelineForm'), async () => {
+        await new Promise(resolve => setTimeout(resolve, 100));
         if (pipeline.steps && pipeline.steps.length > 0) {
             await loadPipelineStepsFromConfig(pipeline.steps);
         } else {
             await initDefaultPipelineSteps();
         }
-    }, 100);
+    }).catch(error => console.error('Load pipeline steps error:', error));
 }
 window.showEditPipelineModal = showEditPipelineModal;
 
@@ -1393,7 +1434,7 @@ window.showEditPipelineModal = showEditPipelineModal;
 // pipelineStepCounter 已在 core.js 中声明，这里不需要重复声明
 
 // 关联 Pipeline 步骤（引用步骤定义；可选差异覆盖）
-async function addPipelineStepRef(phase, selectedTemplateId, preservedOverrides) {
+async function addPipelineStepRef(phase, selectedTemplateId, preservedOverrides, missingName) {
     phase = phase || 'ci';
     const containerId = phase === 'cd' ? 'pipelineCdStepsContainer' : 'pipelineCiStepsContainer';
     const container = document.getElementById(containerId);
@@ -1402,7 +1443,7 @@ async function addPipelineStepRef(phase, selectedTemplateId, preservedOverrides)
     const stepId = 'step_' + (pipelineStepCounter++);
     const phaseLabel = phase === 'cd' ? 'CD' : 'CI';
     const optionsHtml = typeof window.renderStepDefSelectOptions === 'function'
-        ? window.renderStepDefSelectOptions(phase, selectedTemplateId)
+        ? window.renderStepDefSelectOptions(phase, selectedTemplateId, missingName)
         : ('<option value="">' + t('stepdef.select') + '</option>');
 
     const stepHtml = `
@@ -1411,16 +1452,16 @@ async function addPipelineStepRef(phase, selectedTemplateId, preservedOverrides)
                 <strong>${t('system.pipeline.stepTitle', { phase: phaseLabel })}</strong>
                 <div style="display:flex;gap:4px;align-items:center;">
                     <button type="button" class="btn-secondary" data-step-move="up" title="${t('system.pipeline.moveUp')}"
-                        onclick="window.movePipelineStep('${escapeHtml(stepId)}', -1)" style="padding:2px 8px;font-size:12px;">↑</button>
+                        onclick="window.movePipelineStep(${escapeHtml(JSON.stringify(stepId))}, -1)" style="padding:2px 8px;font-size:12px;">↑</button>
                     <button type="button" class="btn-secondary" data-step-move="down" title="${t('system.pipeline.moveDown')}"
-                        onclick="window.movePipelineStep('${escapeHtml(stepId)}', 1)" style="padding:2px 8px;font-size:12px;">↓</button>
-                    <button type="button" class="btn-danger" onclick="window.removePipelineStep('${escapeHtml(stepId)}')" style="padding:2px 8px;font-size:12px;">${t('common.delete')}</button>
+                        onclick="window.movePipelineStep(${escapeHtml(JSON.stringify(stepId))}, 1)" style="padding:2px 8px;font-size:12px;">↓</button>
+                    <button type="button" class="btn-danger" onclick="window.removePipelineStep(${escapeHtml(JSON.stringify(stepId))})" style="padding:2px 8px;font-size:12px;">${t('common.delete')}</button>
                 </div>
             </div>
             <div class="form-item" style="margin:0;">
                 <label style="font-size:12px;display:block;margin-bottom:4px;">${t('system.pipeline.selectStepDef')}${REQUIRED_MARK}</label>
                 <select name="stepTemplateId_${escapeHtml(stepId)}" required style="width:100%;"
-                        onchange="window.onPipelineStepDefChange('${escapeHtml(stepId)}')">
+                        onchange="window.onPipelineStepDefChange(${escapeHtml(JSON.stringify(stepId))})">
                     ${optionsHtml}
                 </select>
             </div>
@@ -1529,8 +1570,11 @@ function updateStepNumbers() {
 window.updateStepNumbers = updateStepNumbers;
 
 // 收集Pipeline步骤（步骤定义引用 + 可选差异覆盖）
+// 有步骤没选步骤定义、或引用的步骤定义已不存在时提示第几步并返回 null（已提示过，调用方直接中止）；
+// 引用已停用的步骤定义照常收集（运行时不看步骤定义的状态）
 function collectPipelineSteps() {
     const steps = [];
+    let invalid = null;
     const ciContainer = document.getElementById('pipelineCiStepsContainer');
     const cdContainer = document.getElementById('pipelineCdStepsContainer');
     const containers = [ciContainer, cdContainer].filter(Boolean);
@@ -1541,34 +1585,40 @@ function collectPipelineSteps() {
             const templateSelect = item.querySelector(`[name="stepTemplateId_${stepId}"]`);
             const orderInput = item.querySelector(`[name="stepOrder_${stepId}"]`);
 
-            if (templateSelect && templateSelect.value) {
-                const step = {
-                    stepTemplateId: parseInt(templateSelect.value, 10),
-                    order: parseInt(orderInput?.value, 10) || 1,
-                    enabled: true
-                };
-                if (typeof window.collectPipelineStepOverrides === 'function') {
-                    const ov = window.collectPipelineStepOverrides(item, stepId);
-                    if (ov.parameters && Object.keys(ov.parameters).length > 0) {
-                        step.parameters = ov.parameters;
-                    }
-                    if (ov.timeoutSeconds != null) {
-                        step.timeoutSeconds = ov.timeoutSeconds;
-                    }
-                }
-                steps.push(step);
+            if (invalid) return;
+            const order = parseInt(orderInput?.value, 10) || 1;
+            const keptOption = templateSelect && templateSelect.options[templateSelect.selectedIndex];
+            if (!templateSelect || !templateSelect.value) {
+                invalid = t('system.pipeline.msg.stepDefRequired', { n: order });
+                return;
             }
+            if (keptOption && keptOption.dataset.keptState === 'missing') {
+                invalid = t('system.pipeline.msg.stepDefMissing', { n: order });
+                return;
+            }
+            const step = {
+                stepTemplateId: parseInt(templateSelect.value, 10),
+                order,
+                enabled: true
+            };
+            if (typeof window.collectPipelineStepOverrides === 'function') {
+                const ov = window.collectPipelineStepOverrides(item, stepId);
+                if (ov.parameters && Object.keys(ov.parameters).length > 0) {
+                    step.parameters = ov.parameters;
+                }
+                if (ov.timeoutSeconds != null) {
+                    step.timeoutSeconds = ov.timeoutSeconds;
+                }
+            }
+            steps.push(step);
         });
     });
 
-    const sorted = steps.sort((a, b) => a.order - b.order);
-    for (let i = 0; i < sorted.length; i++) {
-        if (!sorted[i].stepTemplateId) {
-            notify(t('system.pipeline.msg.stepDefRequired'));
-            return [];
-        }
+    if (invalid) {
+        notify(invalid, 'error');
+        return null;
     }
-    return sorted;
+    return steps.sort((a, b) => a.order - b.order);
 }
 window.collectPipelineSteps = collectPipelineSteps;
 
@@ -1582,10 +1632,10 @@ async function deletePipeline(id) {
             notify(t('common.deleteOk'));
             window.loadPipelines();
         } else {
-            notify(t('common.deleteFailed'));
+            notify(t('common.deleteFailed') + ': ' + await handleApiError(response), 'error');
         }
     } catch (error) {
-        notify((t('common.deleteFailed') + ': ') + error.message);
+        notify((t('common.deleteFailed') + ': ') + error.message, 'error');
     }
 }
 window.deletePipeline = deletePipeline;

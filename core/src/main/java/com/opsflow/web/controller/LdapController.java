@@ -9,6 +9,7 @@ import com.opsflow.integration.ldap.LdapAuthenticator;
 import com.opsflow.integration.ldap.LdapConfigService;
 import com.opsflow.integration.ldap.LdapSettings;
 import com.opsflow.integration.ldap.LdapUserInfo;
+import com.opsflow.web.security.GrantGuard;
 import com.opsflow.web.security.RequiresPermission;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.StringUtils;
@@ -39,6 +40,9 @@ public class LdapController {
     @Autowired
     private RoleMapper roleMapper;
 
+    @Autowired
+    private GrantGuard grantGuard;
+
     @GetMapping("/config")
     public Map<String, Object> getConfig() {
         return ldapConfigService.view();
@@ -52,6 +56,11 @@ public class LdapController {
             Long n = roleMapper.selectCount(new QueryWrapper<Role>().eq("code", code));
             if (n == null || n == 0) {
                 throw new BusinessException("默认角色不存在: " + code);
+            }
+            // 默认角色有变化时，只能选不超出自己权限范围的角色；没变化时照常保存其他字段
+            String current = ldapConfigService.load().getDefaultRole();
+            if (current == null || !current.trim().equalsIgnoreCase(code)) {
+                grantGuard.assertCanGrantRoleCode(code);
             }
         }
         ldapConfigService.save(body);

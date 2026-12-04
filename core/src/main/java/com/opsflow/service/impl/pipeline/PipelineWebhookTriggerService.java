@@ -77,7 +77,8 @@ public class PipelineWebhookTriggerService {
             if (webhookSecret == null || webhookSecret.trim().isEmpty()) {
                 throw new BusinessException("系统未配置 Webhook 密钥（OPSFLOW_WEBHOOK_SECRET），推送自动构建不会生效，请先联系管理员配置");
             }
-            Env env = anchor.getEnvId() != null ? envMapper.selectById(anchor.getEnvId()) : null;
+            Env env = PipelineJobSupport.requireExistingEnv(
+                    anchor.getEnvId() != null ? envMapper.selectById(anchor.getEnvId()) : null, anchor.getEnvId());
             prodDeployPolicy.checkDirectDeploy(env, ProdDeployPolicy.Trigger.WEBHOOK_ENABLE);
             if ("tag".equals(support.configuredGitType(support.resolveLatestJobInGroup(anchor)))) {
                 throw new BusinessException("按 Tag 构建的任务不支持推送自动构建，请改为分支");
@@ -114,6 +115,14 @@ public class PipelineWebhookTriggerService {
         for (PipelineWebhookTrigger trigger : triggers) {
             BuildJob anchor = buildJobMapper.selectById(trigger.getAnchorJobId());
             if (anchor == null || anchor.getDeployTaskId() != null) {
+                continue;
+            }
+            // 开关指向的行已不是所在任务的锚点（两个任务曾被编辑合并）：页面上看不到这个开关，
+            // 是否触发只看页面上那个开关，这条孤儿记录忽略
+            Long realAnchorId = support.resolveAnchorJob(anchor).getId();
+            if (!trigger.getAnchorJobId().equals(realAnchorId)) {
+                log.warn("忽略孤儿推送构建开关: triggerId={}, anchorJobId={}, 任务当前锚点={}",
+                        trigger.getId(), trigger.getAnchorJobId(), realAnchorId);
                 continue;
             }
             BuildJob latest = support.resolveLatestJobInGroup(anchor);

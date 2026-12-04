@@ -45,10 +45,10 @@ OpsFlow/
 | 扩展点 | 类型 | 用途 | 社区版行为 |
 |---|---|---|---|
 | `EditionInfo` | 单实例 | 当前版本名和已启用的功能码，供 `GET /api/edition` | `DefaultEditionInfo`：社区版，没有功能码 |
-| `ProdDeployPolicy` | 单实例 | 普通流水线能否直接部署某个环境 | `DefaultProdDeployPolicy`：非生产放行；生产要求当前用户有 `pipeline:run:prod`；Webhook 触发没有会话，直接放行 |
+| `ProdDeployPolicy` | 单实例 | 普通流水线能否直接部署某个环境 | `DefaultProdDeployPolicy`：非生产放行；生产要求当前用户有 `pipeline:run:prod`；Webhook 触发没有会话，直接放行；回滚（`ROLLBACK`）直接放行，由 `pipeline:rollback` 和生产二次确认控制 |
 | `JobNotifyExtension` | 单实例 | 流水线通知的外部通道 | `DefaultJobNotifyExtension`：不推送外部通道，站内信由核心发 |
 | `BuildJobLifecycleListener` | 多实例 | 构建任务结束、服务释放、回滚开始等生命周期回调 | 无实现 |
-| `ResourceReferenceChecker` | 多实例 | 删除核心资源前，检查扩展自己的数据是否还引用它 | 无实现，只检查核心自己的表 |
+| `ResourceReferenceChecker` | 多实例 | 删除核心资源前检查是否还被引用；删除入口经 `ResourceDeletionGuard` 按顺序调用全部实现 | 核心自带检查自己表的实现（`service.reference` 包，排在最前）；扩展检查自己的数据 |
 | `StatisticsContributor` | 多实例 | 往工作台统计里追加数据 | 无实现 |
 | `SystemConfigExtension` | 多实例 | 某类系统配置的写入校验、写入前转换（如加密敏感项）、读取时脱敏、写入后处理 | 无实现，原样读写 |
 | `UiExtension` | 多实例 | 前端扩展：菜单项、页签、页面片段、脚本、样式、文案包、登录页脚本 | 无实现 |
@@ -131,7 +131,7 @@ OpsFlow 用自己的原生 Pipeline 执行，不依赖 Jenkins 等外部 CI。
 
 ## 5. 凭据加密与主密钥
 
-- 钥匙串、组件认证信息、节点 SSH 密码和私钥、两步验证密钥等敏感字段，用 AES-256-GCM 加密后存库（`common/crypto/SecretCipher`）。实体字段通过 MyBatis 的 `EncryptedStringTypeHandler` 透明加解密。
+- 凭据、组件认证信息、节点 SSH 密码和私钥、两步验证密钥等敏感字段，用 AES-256-GCM 加密后存库（`common/crypto/SecretCipher`）。实体字段通过 MyBatis 的 `EncryptedStringTypeHandler` 透明加解密。
 - 密文格式：`enc:v1:<Base64(iv[12] | 密文 | tag[16])>`。没有这个前缀的值视为历史明文原样返回，所以旧数据可以平滑升级，启动时会把历史明文加密回写。
 - **主密钥**按顺序取得：
   1. 环境变量或系统属性 `OPSFLOW_SECRET_KEY`：Base64 编码的 32 字节；
@@ -162,12 +162,13 @@ OpsFlow 用自己的原生 Pipeline 执行，不依赖 Jenkins 等外部 CI。
 
 - **登录会话**：基于 Cookie 的会话，`SameSite=Lax`、`HttpOnly`。
 - **CSRF**：写接口校验 `Origin` / `Referer` 与当前站点一致（`CsrfOriginInterceptor`），反向代理场景用 `OPSFLOW_ALLOWED_ORIGINS` 补充允许的来源。
+- **审计客户端 IP**：`ClientIpResolver` 只在连接地址属于可信代理网段（`OPSFLOW_TRUSTED_PROXIES`，默认本机和内网）时才读 `X-Forwarded-For` / `X-Real-IP`。
 - **两步验证**：TOTP 动态码 + 恢复码，策略存在系统配置 `security.twoFactorPolicy`（`off` / `optional` / `required`），只对账号密码登录和 LDAP 登录生效。
 
 ## 7. 前端
 
 - 纯静态页面，没有构建步骤：`core/src/main/resources/static` 下的 HTML、JS、CSS 由 Spring Boot 直接提供，改完刷新页面即可。
 - 核心页面路由表在 `js/routes.js`，菜单和区块在 `dashboard.html`，后端转发在 `DashboardController`，三者由 `scripts/dev/check-routes.js` 核对一致。
-- 中英文文案在 `js/i18n/`，由 `scripts/dev/check-i18n.js` 检查 key 是否一一对应。
+- 中英文文案在 `js/i18n/`，由 `scripts/dev/check-i18n.js` 检查 key 是否一一对应，并按 `scripts/dev/copy-rules.json` 检查中文的术语和标点。
 - 拼进 HTML 的变量必须转义（`escapeHtml`），由 `scripts/dev/check-html-escape.js` 检查。
 - 必填项的标签带红色星号 `${REQUIRED_MARK}`，输入框带 `required`，星号、`required` 和提交时的校验三者一致，由 `scripts/dev/check-required-mark.js` 检查。后端按同样的必填规则校验，空值返回 400。

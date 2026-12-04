@@ -93,7 +93,7 @@ function pickDefaultTemplateSource(templates) {
 async function fetchTemplates(type) {
     const response = await fetch(`/api/pipeline-template/list?type=${encodeURIComponent(type)}`);
     if (!response.ok) {
-        throw new Error(await response.text() || t('common.loadFailed'));
+        throw new Error(await handleApiError(response));
     }
     return await response.json() || [];
 }
@@ -223,7 +223,7 @@ async function requestTemplateVarCheck(type, content) {
         body: JSON.stringify({ type, content })
     });
     if (!response.ok) {
-        throw new Error(await response.text() || ('HTTP ' + response.status));
+        throw new Error(await handleApiError(response));
     }
     return await response.json();
 }
@@ -544,6 +544,9 @@ function collectTemplateFormData(form, type) {
 }
 
 function reloadTemplateList(type) {
+    if (typeof window.invalidateStepTemplateCache === 'function') {
+        window.invalidateStepTemplateCache(type);
+    }
     if (type === 'dockerfile') return loadDockerfileTemplates();
     if (type === 'deployment') return loadDeploymentTemplates();
     return loadServiceTemplates();
@@ -572,7 +575,7 @@ async function showAddPipelineTemplateModal(type) {
             ${buildTemplateFormHtml(type, seed, sources)}
         </form>
     `;
-    window.showModal(t('template.form.createTitle', { type: label }), content, async () => {
+    window.showModal(t('template.form.createTitle', { type: escapeHtml(label) }), content, async () => {
         const form = document.getElementById('createPipelineTemplateForm');
         if (!form) return;
         const data = collectTemplateFormData(form, type);
@@ -589,7 +592,7 @@ async function showAddPipelineTemplateModal(type) {
                 await reloadTemplateList(type);
                 window.closeModal();
             } else {
-                notify((t('common.createFailed') + ': ') + await response.text());
+                notify((t('common.createFailed') + ': ') + await handleApiError(response));
             }
         } catch (e) {
             notify((t('common.createFailed') + ': ') + e.message);
@@ -634,7 +637,7 @@ async function editPipelineTemplate(type, id) {
                 ${buildTemplateFormHtml(type, template)}
             </form>
         `;
-        window.showModal(t('template.form.editTitle', { type: label }), content, async () => {
+        window.showModal(t('template.form.editTitle', { type: escapeHtml(label) }), content, async () => {
             const form = document.getElementById('editPipelineTemplateForm');
             if (!form) return;
             const data = collectTemplateFormData(form, type);
@@ -651,7 +654,7 @@ async function editPipelineTemplate(type, id) {
                     await reloadTemplateList(type);
                     window.closeModal();
                 } else {
-                    notify((t('common.updatedFailed') + ': ') + await resp.text());
+                    notify((t('common.updatedFailed') + ': ') + await handleApiError(resp));
                 }
             } catch (e) {
                 notify((t('common.updatedFailed') + ': ') + e.message);
@@ -672,7 +675,7 @@ async function deletePipelineTemplate(id, type) {
             notify(t('common.deleteOk'));
             await reloadTemplateList(type);
         } else {
-            notify(t('common.deleteFailed'));
+            notify(t('common.deleteFailed') + ': ' + await handleApiError(response), 'error');
         }
     } catch (e) {
         notify((t('common.deleteFailed') + ': ') + e.message);

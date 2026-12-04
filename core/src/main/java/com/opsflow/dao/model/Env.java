@@ -1,6 +1,8 @@
 package com.opsflow.dao.model;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -20,6 +22,11 @@ public class Env {
     
     private String name;
 
+    /**
+     * 关联集群；编辑环境时清空要写成 NULL（默认策略会跳过 null，集群就解不开）。
+     * PUT /api/env/{id} 不带 clusterId 也视为清空，与流水线模版的节点字段一致。
+     */
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
     private Long clusterId;
 
     private String k8sNamespace;

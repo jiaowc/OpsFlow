@@ -68,15 +68,15 @@ public class ClusterConnectivityServiceImpl implements ClusterConnectivityServic
         kubeItem.setRequired(true);
         if (kubeconfig == null || kubeconfig.trim().isEmpty()) {
             kubeItem.setPassed(false);
-            kubeItem.setMessage("集群未关联有效的 Kubeconfig 钥匙串");
+            kubeItem.setMessage("集群未关联有效的 Kubeconfig 凭据");
             items.add(kubeItem);
             result.setPassed(false);
-            result.setSummary("请先在集群中关联钥匙串中的 Kubeconfig");
+            result.setSummary("请先在集群中关联 Kubeconfig 凭据");
             return result;
         }
         kubeItem.setPassed(true);
         kubeItem.setDetail("已加载");
-        kubeItem.setMessage("使用集群关联的钥匙串");
+        kubeItem.setMessage("使用集群关联的凭据");
         items.add(kubeItem);
 
         String sessionKey = "cluster-check-" + clusterId + "-" + System.currentTimeMillis();

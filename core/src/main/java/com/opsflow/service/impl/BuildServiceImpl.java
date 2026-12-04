@@ -222,6 +222,8 @@ public class BuildServiceImpl implements BuildService {
         if (buildJob == null) {
             throw new NotFoundException("构建任务不存在");
         }
+        // 与工作视图一致：先按视图（环境）隔离，再按项目
+        pipelineViewService.assertAccessibleEnv(buildJob.getEnvId());
         projectAccessService.assertCanViewService(buildJob.getServiceId());
         
         // 如果构建已完成且有镜像信息，验证镜像是否已推送到镜像仓库
@@ -270,7 +272,7 @@ public class BuildServiceImpl implements BuildService {
         } catch (Exception e) {
             log.warn("获取服务 Git 引用失败: serviceId={}, type={}, error={}", serviceId, refType, e.getMessage());
             throw new BusinessException("获取 Git " + ("tag".equals(refType) ? "Tag " : "分支")
-                    + "列表失败，请检查仓库地址、网络和 Git 组件认证配置");
+                    + "列表失败，请检查仓库地址、网络和 Git 组件认证配置；仓库地址与 Git 组件地址不一致时不会附带组件凭据");
         }
     }
 
@@ -319,7 +321,16 @@ public class BuildServiceImpl implements BuildService {
     public List<BuildJobDTO> getBuildJobs(Long envId) {
         QueryWrapper<BuildJob> wrapper = new QueryWrapper<>();
         if (envId != null) {
+            pipelineViewService.assertAccessibleEnv(envId);
             wrapper.eq("env_id", envId);
+        } else {
+            Set<Long> envIds = PipelineViewService.allowedEnvIds(pipelineViewService);
+            if (envIds != null) {
+                if (envIds.isEmpty()) {
+                    return new ArrayList<>();
+                }
+                wrapper.in("env_id", envIds);
+            }
         }
         Set<Long> serviceIds = projectAccessService.accessibleServiceIds(null);
         if (serviceIds != null) {

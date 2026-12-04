@@ -4,10 +4,12 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opsflow.api.dto.PipelineStepDTO;
 import com.opsflow.api.dto.PipelineTemplateDTO;
+import com.opsflow.common.exception.BusinessException;
 import com.opsflow.dao.mapper.PipelineStepDefMapper;
 import com.opsflow.dao.model.PipelineStepDef;
 import com.opsflow.service.PipelineStepResolveService;
 import com.opsflow.service.PipelineTemplateService;
+import com.opsflow.service.reference.PipelineStepRefs;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -61,7 +63,9 @@ public class PipelineStepResolveServiceImpl implements PipelineStepResolveServic
             if (ref.getStepTemplateId() != null) {
                 PipelineStepDef def = pipelineStepDefMapper.selectById(ref.getStepTemplateId());
                 if (def == null) {
-                    continue;
+                    // 不能悄悄跳过：少了一步（例如部署）任务照样「成功」，用户看不出来
+                    throw new BusinessException("流水线第 " + ref.getOrder() + " 步引用的步骤定义（ID "
+                            + ref.getStepTemplateId() + "）已被删除，请在流水线模版里移除或替换该步骤");
                 }
                 PipelineStepDTO step = new PipelineStepDTO();
                 step.setStepTemplateId(def.getId());
@@ -79,7 +83,7 @@ public class PipelineStepResolveServiceImpl implements PipelineStepResolveServic
                     // 先合并覆盖（含模版 ID），再按最终 ID 刷正文
                     putNonBlank(params, overrides);
                 }
-                refreshLinkedTemplates(params);
+                refreshLinkedTemplates(params, overrides, def.getName());
                 // 显式正文覆盖优先于「按 ID 刷新」的模版内容
                 reapplyExplicitContent(params, overrides);
                 step.setParameters(params);
@@ -89,7 +93,7 @@ public class PipelineStepResolveServiceImpl implements PipelineStepResolveServic
                     ref.setTimeoutSeconds(60);
                 }
                 if (ref.getParameters() != null) {
-                    refreshLinkedTemplates(ref.getParameters());
+                    refreshLinkedTemplates(ref.getParameters(), null, ref.getStepName());
                 }
                 resolved.add(ref);
             }
@@ -102,17 +106,21 @@ public class PipelineStepResolveServiceImpl implements PipelineStepResolveServic
 
     /**
      * 若步骤关联了模版 ID，用模版管理中的最新内容覆盖本地缓存字段。
+     *
+     * @param overrides 流水线写的差异参数；其中显式写了正文的，不再要求模版存在
+     * @param stepName  步骤名，用于模版已删除时的提示
      */
-    private void refreshLinkedTemplates(Map<String, String> params) {
+    private void refreshLinkedTemplates(Map<String, String> params, Map<String, String> overrides, String stepName) {
         if (params == null || params.isEmpty()) {
             return;
         }
-        applyTemplateContent(params, "dockerfileTemplateId", "dockerfileContent", null);
-        applyTemplateContent(params, "deploymentTemplateId", "deploymentTemplateContent", null);
-        applyTemplateContent(params, "serviceTemplateId", "serviceTemplateContent", "serviceType");
+        applyTemplateContent(params, "dockerfileTemplateId", "dockerfileContent", null, overrides, stepName);
+        applyTemplateContent(params, "deploymentTemplateId", "deploymentTemplateContent", null, overrides, stepName);
+        applyTemplateContent(params, "serviceTemplateId", "serviceTemplateContent", "serviceType", overrides, stepName);
     }
 
-    private void applyTemplateContent(Map<String, String> params, String idKey, String contentKey, String serviceTypeKey) {
+    private void applyTemplateContent(Map<String, String> params, String idKey, String contentKey, String serviceTypeKey,
+                                      Map<String, String> overrides, String stepName) {
         String idRaw = params.get(idKey);
         if (idRaw == null || idRaw.trim().isEmpty()) {
             return;
@@ -124,6 +132,11 @@ public class PipelineStepResolveServiceImpl implements PipelineStepResolveServic
             return;
         }
         PipelineTemplateDTO template = pipelineTemplateService.getById(templateId);
+        if (template == null && !(overrides != null && StringUtils.hasText(overrides.get(contentKey)))) {
+            // 不能悄悄改用步骤里缓存的旧正文、仓库里的 Dockerfile，或者干脆不生成 Service
+            throw new BusinessException(PipelineStepRefs.TEMPLATE_ID_KEYS.get(idKey) + "（ID " + templateId
+                    + "）已被删除，请在步骤「" + (stepName != null ? stepName : "") + "」里重新选择模版");
+        }
         if (template == null || template.getContent() == null) {
             return;
         }

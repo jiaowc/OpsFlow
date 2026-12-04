@@ -137,7 +137,7 @@ class ComponentAuthNullUpdateTest {
         Map<String, Object> sets = explicitSets();
         assertTrue(sets.containsKey("auth_config"), "旧的手填 token 要清掉: " + sets);
         assertNull(sets.get("auth_config"));
-        assertFalse(sets.containsKey("credential_id"), "钥匙串 ID 走实体字段写入，不能被清: " + sets);
+        assertFalse(sets.containsKey("credential_id"), "凭据 ID 走实体字段写入，不能被清: " + sets);
         assertEquals(Long.valueOf(5L), stored.getCredentialId());
     }
 
@@ -146,7 +146,7 @@ class ComponentAuthNullUpdateTest {
         storedKeychain();
         controller.updateComponent(2L, toManualToken());
         Map<String, Object> sets = explicitSets();
-        assertTrue(sets.containsKey("credential_id"), "改回手填后不能还用钥匙串: " + sets);
+        assertTrue(sets.containsKey("credential_id"), "改回手填后不能还用凭据: " + sets);
         assertNull(sets.get("credential_id"));
         assertFalse(sets.containsKey("auth_config"), "新填的 token 走实体字段（加密）写入，不能被清: " + sets);
         assertTrue(stored.getAuthConfig().contains("new-token"));

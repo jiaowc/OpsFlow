@@ -650,6 +650,7 @@ body.error-page {
 .source-notice a {
     color: inherit;
     text-decoration: underline;
+    white-space: nowrap;
 }
 
 .sidebar-source-notice {
@@ -1249,6 +1250,17 @@ body.error-page {
 }
 
 /* 启用 / 禁用状态标签，各列表通用 */
+/* 表格里唯一的一行提示：暂无数据、加载失败（utils.js 的 renderTableMessage / renderListLoadFailed） */
+.table-message {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-4);
+}
+
+.table-message.is-error {
+    color: var(--danger);
+}
+
 .status-tag {
     display: inline-flex;
     align-items: center;
@@ -1351,7 +1363,10 @@ body.error-page {
 
 .form-item select,
 .form-item input,
-.form-item textarea {
+.form-item textarea,
+.project-member-add input[type="text"],
+.project-member-add select,
+.project-member-table select {
     padding: 8px 12px;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
@@ -1390,7 +1405,9 @@ body.error-page {
 /* 下拉框统一箭头样式 */
 .task-filter select,
 .project-switcher select,
-.form-item select:not([multiple]):not([size]) {
+.form-item select:not([multiple]):not([size]),
+.project-member-add select,
+.project-member-table select {
     appearance: none;
     -webkit-appearance: none;
     padding-right: 30px;
@@ -1409,10 +1426,31 @@ body.error-page {
 
 .form-item select:focus,
 .form-item input:focus,
-.form-item textarea:focus {
+.form-item textarea:focus,
+.project-member-add input[type="text"]:focus,
+.project-member-add select:focus,
+.project-member-table select:focus {
     outline: none;
     border-color: var(--primary);
     box-shadow: 0 0 0 3px var(--primary-ring);
+}
+
+/* 字段级校验：出错字段红框 + 字段下方原因（markFieldInvalid / clearFieldInvalid），聚焦时也保持红色 */
+.form-item.is-invalid select,
+.form-item.is-invalid input,
+.form-item.is-invalid textarea,
+.form-item.is-invalid select:focus,
+.form-item.is-invalid input:focus,
+.form-item.is-invalid textarea:focus {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
+.form-item .field-error {
+    margin-top: 4px;
+    color: var(--danger);
+    font-size: var(--fs-xs);
+    line-height: 1.5;
 }
 
 /* 可搜索下拉（新建 Job 选服务等） */
@@ -1518,6 +1556,15 @@ body.error-page {
 .checkbox-list-item input {
     margin-top: 3px;
     flex-shrink: 0;
+}
+
+.checkbox-list-item.is-locked {
+    color: var(--text-4);
+    cursor: not-allowed;
+}
+
+.checkbox-list-item.is-locked:hover {
+    background: transparent;
 }
 
 .checkbox-list-item .perm-code {
@@ -1697,6 +1744,32 @@ body.error-page {
     color: var(--text-1);
 }
 
+/* 文件选择框的「选择文件」按钮：与 .btn-secondary 同一样式（License 导入、品牌 Logo 等所有文件框） */
+input[type="file"] {
+    font-size: var(--fs-sm);
+    color: var(--text-2);
+}
+
+input[type="file"]::file-selector-button {
+    margin-right: 10px;
+    padding: 6px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--bg-card);
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    line-height: 20px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+input[type="file"]:hover:not(:disabled)::file-selector-button {
+    background: var(--bg-subtle);
+    border-color: var(--text-4);
+    color: var(--text-1);
+}
+
 .btn-success {
     background: var(--success);
     color: #fff;
@@ -1794,11 +1867,6 @@ td .btn-success {
     flex-shrink: 0;
 }
 
-.toolbar-search input[type="text"],
-.pipeline-search-filter input[type="text"] {
-    width: 240px;
-}
-
 .task-filter {
     display: inline-flex;
     align-items: center;
@@ -1829,6 +1897,12 @@ td .btn-success {
 
 .task-filter input[type="text"] {
     width: 160px;
+}
+
+/* 列表右上角的搜索框统一 240px；写在 .task-filter 之后，搜索框同时带 task-filter 时也不被改成 160px */
+.toolbar-search input[type="text"],
+.pipeline-search-filter input[type="text"] {
+    width: 240px;
 }
 
 .pipeline-queued-badge {
@@ -2064,6 +2138,8 @@ td .btn-success {
    完整地址放在 title 里。单元格 max-width: 0 让长 URL 不参与列宽计算、不会把表格撑宽 */
 .data-table th.col-truncate {
     min-width: 160px;
+    /* 内容已经省略显示，表头太长（多见于英文）时允许换行，不让表头把整张表撑宽 */
+    white-space: normal;
 }
 
 .data-table:has(> thead > tr > th:nth-child(1).col-truncate) > tbody > tr > td:nth-child(1),
@@ -2658,6 +2734,13 @@ td .btn-success {
     overflow-x: auto;
     padding-bottom: 2px;
     scrollbar-width: thin;
+}
+
+/* 横向放不下时右侧渐隐，提示还能往右滚（class 由 utils.js 的 bindOverflowHints 维护） */
+.pipeline-mini-stages.has-more-end,
+.pipeline-flow.has-more-end {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
 }
 
 .pipeline-flow::-webkit-scrollbar {
@@ -3828,8 +3911,10 @@ td .btn-success {
     margin-bottom: 12px;
 }
 
-.project-member-add select:first-child {
-    flex: 1;
+/* 成员表里的角色下拉按内容宽度，不被表格撑满 */
+.project-member-table select {
+    width: auto;
+    min-width: 140px;
 }
 
 .pipeline-list-footer {
@@ -4594,4 +4679,15 @@ td .btn-success {
         padding: 20px 16px 24px;
         text-align: center;
     }
+}
+
+/* LDAP 默认角色含「全部权限」时的提示 */
+.ldap-role-warning {
+    display: block;
+    margin-top: 6px;
+    color: var(--danger);
+}
+
+.ldap-role-warning[hidden] {
+    display: none;
 }

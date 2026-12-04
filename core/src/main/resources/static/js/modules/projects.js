@@ -50,9 +50,11 @@ async function loadProjects() {
     tbody.innerHTML = ('<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-4);">' + t('common.loading') + '</td></tr>');
     let projects;
     try {
-        projects = await loadProjectOptions(true);
+        projects = await loadProjectOptions(true, { throwOnError: true });
     } catch (e) {
-        projects = [];
+        // 接口失败（403、500、网络异常）显示原因，不要显示成「还没有加入任何项目」
+        renderListLoadFailed(tbody, 7, e.message);
+        return;
     }
     if (typeof refreshProjectSwitcher === 'function') {
         refreshProjectSwitcher();
@@ -155,6 +157,8 @@ async function deleteProject(projectId) {
 window.deleteProject = deleteProject;
 
 async function showProjectMembersModal(projectId) {
+    // 候选用户每次打开都重新取，页面打开期间新建的用户也能加进来
+    projectUserOptionsCache = null;
     const projects = await loadProjectOptions();
     const project = projects.find(p => p.id === projectId) || {};
     const isAdmin = project.myRole === 'ADMIN';
@@ -209,7 +213,7 @@ async function renderProjectMembers(projectId) {
         <tr>
             <td>${escapeHtml(m.name)}</td>
             <td>${isAdmin
-                ? `<select onchange="saveProjectMemberRole(${Number(projectId)}, ${m.userId}, this.value)">${renderProjectRoleOptions(m.role)}</select>`
+                ? `<select data-role="${escapeHtml(m.role)}" aria-label="${escapeHtml(t('projects.members.role'))}" onchange="saveProjectMemberRole(${Number(projectId)}, ${Number(m.userId)}, this.value, this)">${renderProjectRoleOptions(m.role)}</select>`
                 : escapeHtml(projectRoleLabel(m.role) || m.role)}</td>
             <td>${isAdmin ? `<button type="button" class="btn-danger btn-sm" onclick="removeProjectMember(${Number(projectId)}, ${m.userId})">${t('common.remove')}</button>` : ''}</td>
         </tr>`).join('')
@@ -260,13 +264,38 @@ async function addProjectMember(projectId) {
 }
 window.addProjectMember = addProjectMember;
 
-async function saveProjectMemberRole(projectId, userId, role) {
-    try {
-        await saveProjectMember(projectId, userId, role);
-    } catch (e) {
-        notify((t('common.updateFailed') + ': ') + e.message);
+/**
+ * 成员角色下拉改完即保存：成功提示；把自己从项目管理员降级先确认；取消或失败时下拉恢复原值。
+ * select 是触发的下拉框（旧调用方不传时只保存，不做恢复）。
+ */
+async function saveProjectMemberRole(projectId, userId, role, select) {
+    const previous = select ? select.dataset.role : null;
+    const isSelf = typeof currentUser !== 'undefined' && currentUser && currentUser.userId != null
+        && Number(currentUser.userId) === Number(userId);
+    const selfDemote = isSelf && previous === 'ADMIN' && role !== 'ADMIN';
+    if (selfDemote && !await confirmDialog(t('projects.msg.selfDemoteConfirm', { role: projectRoleLabel(role) || role }))) {
+        if (select && previous) select.value = previous;
+        return;
     }
-    renderProjectMembers(projectId);
+    await runExclusive('project-member:' + projectId + ':' + userId, async () => {
+        try {
+            await saveProjectMember(projectId, userId, role);
+        } catch (e) {
+            if (select && previous) select.value = previous;
+            notify(t('common.updateFailed') + ': ' + e.message, 'error');
+            renderProjectMembers(projectId);
+            return;
+        }
+        notify(t('projects.msg.roleUpdated'), 'success');
+        if (selfDemote) {
+            // 自己已经不是项目管理员：按新角色重画弹窗和列表（不能再改成员）
+            await loadProjectOptions(true);
+            showProjectMembersModal(projectId);
+            loadProjects();
+            return;
+        }
+        renderProjectMembers(projectId);
+    }, select);
 }
 window.saveProjectMemberRole = saveProjectMemberRole;
 

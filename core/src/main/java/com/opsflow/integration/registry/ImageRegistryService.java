@@ -329,28 +329,35 @@ public class ImageRegistryService {
         if (!ns.isEmpty()) {
             return versionsInNamespace(provider, connection, ns, serviceName);
         }
+        List<String> namespaces = provider.listNamespaces(connection);
+        String reason = PartialList.reasonOf(namespaces);
         List<String> all = new ArrayList<>();
-        for (String each : provider.listNamespaces(connection)) {
-            for (String tag : versionsInNamespace(provider, connection, each, serviceName)) {
+        for (String each : namespaces) {
+            List<String> versions = versionsInNamespace(provider, connection, each, serviceName);
+            reason = reason != null ? reason : PartialList.reasonOf(versions);
+            for (String tag : versions) {
                 if (!all.contains(tag)) {
                     all.add(tag);
                 }
             }
         }
-        return all;
+        return reason == null ? all : PartialList.truncated(all, reason);
     }
 
+    /** 仓库列表或标签列表任一没取全，结果就标明没取全（服务的仓库可能在没取到的那部分里） */
     private static List<String> versionsInNamespace(ImageRegistryProvider provider, RegistryConnection connection,
                                                     String namespace, String serviceName) {
+        List<String> repositories = provider.listRepositories(connection, namespace);
         String matched = null;
-        for (String repo : provider.listRepositories(connection, namespace)) {
+        for (String repo : repositories) {
             if (serviceName.equals(repo) || repo.endsWith("/" + serviceName)) {
                 matched = repo;
                 break;
             }
         }
         // 兼容：仓库名直接等于服务名
-        return provider.listTags(connection, namespace, matched != null ? matched : serviceName);
+        List<String> tags = provider.listTags(connection, namespace, matched != null ? matched : serviceName);
+        return PartialList.reasonOf(tags) != null ? tags : PartialList.sameCompleteness(repositories, tags);
     }
 
     /** 命名空间下全部镜像全名（host/namespace/repo:tag） */
@@ -362,13 +369,17 @@ public class ImageRegistryService {
         while (registry.endsWith("/")) {
             registry = registry.substring(0, registry.length() - 1);
         }
+        List<String> repositories = provider.listRepositories(connection, namespace);
+        String reason = PartialList.reasonOf(repositories);
         List<String> images = new ArrayList<>();
-        for (String repo : provider.listRepositories(connection, namespace)) {
-            for (String tag : provider.listTags(connection, namespace, repo)) {
+        for (String repo : repositories) {
+            List<String> tags = provider.listTags(connection, namespace, repo);
+            reason = reason != null ? reason : PartialList.reasonOf(tags);
+            for (String tag : tags) {
                 images.add(registry + "/" + namespace + "/" + repo + ":" + tag);
             }
         }
-        return images;
+        return reason == null ? images : PartialList.truncated(images, reason);
     }
 
     /** 组件页「检测」 */
@@ -392,7 +403,7 @@ public class ImageRegistryService {
     private Component requireDefault() {
         Component component = resolveDefaultComponent();
         if (component == null) {
-            throw new RegistryException("未找到启用的镜像仓库组件，请在「凭据与组件」中配置");
+            throw new RegistryException("未找到启用的镜像仓库组件，请在「凭据与集成 → 组件」中配置");
         }
         return component;
     }

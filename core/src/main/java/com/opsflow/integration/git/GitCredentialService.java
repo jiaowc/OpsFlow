@@ -11,6 +11,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URLEncoder;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -19,6 +22,8 @@ import java.util.Map;
 @Slf4j
 @org.springframework.stereotype.Component
 public class GitCredentialService {
+
+    private static final List<String> GIT_COMPONENT_TYPES = Arrays.asList("gitlab", "github");
 
     @Autowired
     private ComponentMapper componentMapper;
@@ -30,7 +35,7 @@ public class GitCredentialService {
      * 将组件 Token 注入 HTTPS Git 仓库地址，供 git clone / ls-remote 使用。
      *
      * @param gitRepo     原始仓库地址
-     * @param componentId 服务关联的组件 ID，可为 null（则按仓库类型取最新启用的组件）
+     * @param componentId 服务关联的组件 ID，可为 null（则在启用的 Git 组件里找地址一致的）
      * @deprecated 带凭据的 URL 会被写进 .git/config 并出现在进程参数里，
      *             请改用 {@link #buildCredentialStoreLine(String, Long)} 配合临时 credential store
      */
@@ -46,8 +51,8 @@ public class GitCredentialService {
             return gitRepo;
         }
 
-        boolean isGitHub = gitRepo.contains("github.com");
-        Component gitComponent = resolveComponent(gitRepo, componentId, isGitHub);
+        boolean isGitHub = GitRepoHosts.isGitHubRepo(gitRepo);
+        Component gitComponent = resolveComponentForRepo(gitRepo, componentId);
         if (gitComponent == null) {
             return gitRepo;
         }
@@ -87,8 +92,8 @@ public class GitCredentialService {
      * 仓库 URL 本身不带凭据，token 不会写进 .git/config，也不会出现在进程参数里。
      *
      * @param gitRepo     原始仓库地址（不带凭据）
-     * @param componentId 服务关联的组件 ID，可为 null（则按仓库类型取最新启用的组件）
-     * @return 存储行；非 http(s) 地址、地址已自带用户信息或没有可用凭据时返回 null
+     * @param componentId 服务关联的组件 ID，可为 null（则在启用的 Git 组件里找地址一致的）
+     * @return 存储行；非 http(s) 地址、地址已自带用户信息、仓库与组件地址不一致或没有可用凭据时返回 null
      */
     public String buildCredentialStoreLine(String gitRepo, Long componentId) {
         if (gitRepo == null || gitRepo.isEmpty()) {
@@ -111,8 +116,7 @@ public class GitCredentialService {
             return null;
         }
 
-        boolean isGitHub = gitRepo.contains("github.com");
-        Component gitComponent = resolveComponent(gitRepo, componentId, isGitHub);
+        Component gitComponent = resolveComponentForRepo(gitRepo, componentId);
         if (gitComponent == null) {
             return null;
         }
@@ -125,6 +129,7 @@ public class GitCredentialService {
         if (token == null || token.isEmpty()) {
             return null;
         }
+        boolean isGitHub = "github".equalsIgnoreCase(gitComponent.getType());
         return formatStoreLine(scheme, hostPort, isGitHub ? "x-access-token" : "oauth2", token);
     }
 
@@ -144,33 +149,55 @@ public class GitCredentialService {
         }
     }
 
-    private Component resolveComponent(String gitRepo, Long componentId, boolean isGitHub) {
+    /**
+     * 服务指定的组件是否已被删除（记录不存在）。禁用、类型不符等情况不算，仍按「不带凭据」处理。
+     */
+    public boolean isComponentDeleted(Long componentId) {
+        return componentId != null && componentMapper.selectById(componentId) == null;
+    }
+
+    /**
+     * 选出可以把凭据用在这个仓库上的 Git 组件：组件必须启用、是 GitLab / GitHub 类型，且地址与仓库一致
+     * （见 {@link GitRepoHosts#matchesComponent}），凭据才不会发给组件以外的主机。
+     * <ul>
+     *   <li>指定了 componentId：只看这个组件，不满足条件就返回 null，不再换用别的组件；</li>
+     *   <li>没指定：在启用的 Git 组件里按 id 升序找第一个地址一致的。</li>
+     * </ul>
+     *
+     * @return 组件；没有满足条件的组件时返回 null（调用方按「不带凭据」处理）
+     */
+    public Component resolveComponentForRepo(String gitRepo, Long componentId) {
+        if (gitRepo == null || gitRepo.trim().isEmpty()) {
+            return null;
+        }
         if (componentId != null) {
             Component component = componentMapper.selectById(componentId);
-            if (component != null && component.getStatus() != null && component.getStatus() == 1) {
+            if (isUsableGitComponent(component) && GitRepoHosts.matchesComponent(component, gitRepo)) {
                 return component;
             }
-            log.warn("服务关联的组件不存在或已禁用: componentId={}", componentId);
+            log.warn("Git 组件不存在、已禁用、不是 Git 类型或与仓库地址不一致，不附带凭据: componentId={}", componentId);
+            return null;
         }
-        return isGitHub ? findGitHubComponent() : findGitLabComponent();
+        List<Component> candidates = componentMapper.selectList(new QueryWrapper<Component>()
+                .in("type", GIT_COMPONENT_TYPES)
+                .eq("status", 1)
+                .orderByAsc("id"));
+        if (candidates != null) {
+            for (Component candidate : candidates) {
+                if (isUsableGitComponent(candidate) && GitRepoHosts.matchesComponent(candidate, gitRepo)) {
+                    return candidate;
+                }
+            }
+        }
+        log.debug("没有与仓库地址一致的 Git 组件，不附带凭据");
+        return null;
     }
 
-    private Component findGitLabComponent() {
-        QueryWrapper<Component> wrapper = new QueryWrapper<>();
-        wrapper.eq("type", "gitlab");
-        wrapper.eq("status", 1);
-        wrapper.orderByDesc("create_time");
-        wrapper.last("LIMIT 1");
-        return componentMapper.selectOne(wrapper);
-    }
-
-    private Component findGitHubComponent() {
-        QueryWrapper<Component> wrapper = new QueryWrapper<>();
-        wrapper.eq("type", "github");
-        wrapper.eq("status", 1);
-        wrapper.orderByDesc("create_time");
-        wrapper.last("LIMIT 1");
-        return componentMapper.selectOne(wrapper);
+    private static boolean isUsableGitComponent(Component component) {
+        return component != null
+                && component.getStatus() != null && component.getStatus() == 1
+                && component.getType() != null
+                && GIT_COMPONENT_TYPES.contains(component.getType().toLowerCase(Locale.ROOT));
     }
 
     private String resolveGitToken(ResolvedAuth auth) {

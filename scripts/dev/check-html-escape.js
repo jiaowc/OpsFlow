@@ -10,6 +10,11 @@
  * 检查对象：
  *   1. 含 HTML 标签的模板字面量里的 ${表达式}
  *   2. 与含 HTML 标签的字符串用 + 拼接的表达式
+ *   3. 「调用方负责转义」的接口（HTML_SINK_CALLS，如 showModal 的标题和内容）的参数：
+ *      不管有没有标签都当 HTML 检查；参数是模板字面量时逐个检查里面的 ${表达式}
+ *   4. 内联事件属性（onclick="..." 等）里的 ${表达式}：浏览器先还原实体再把属性值当 JS 执行，
+ *      escapeHtml 挡不住引号跳出 JS 字符串。字符串参数要写成 ${escapeHtml(JSON.stringify(x))}，
+ *      不要写成 '${escapeHtml(x)}'；放在引号里的只允许数字类属性
  *
  * 以下情况视为安全，其余都会报出来：
  *   - escapeHtml(...)、encodeURIComponent(...)、数值运算、比较、字符串字面量、嵌套的模板字面量
@@ -22,8 +27,8 @@
  * 确认安全但工具判断不了的，在表达式里加一段块注释说明原因，内容以 html-safe: 开头，
  * 例如 ${ [块注释 html-safe: 上面已转义] value }；字符串拼接的写在行尾：// html-safe: 原因
  *
- * 这是启发式检查：通过不等于绝对安全（比如把数据拼进内联事件的 JS 字符串里就查不出来），
- * 但能挡住最常见的「忘了 escapeHtml」。
+ * 这是启发式检查：通过不等于绝对安全（比如用 + 拼出来的内联事件、经局部变量传给弹窗接口的不含标签的模板
+ * 就查不出来），但能挡住最常见的「忘了 escapeHtml」。
  */
 'use strict';
 
@@ -65,6 +70,12 @@ const NUMERIC_PROPS = new Set([
     'memberCount', 'serviceCount', 'envCount', 'replicas', 'readyReplicas', 'restarts', 'durationMs',
     'timeoutSeconds', 'servicePort', 'currentStep', 'deployParallelism'
 ]);
+
+// 内部直接写 innerHTML、约定由调用方转义的接口：函数名 → 要检查的参数位置（从 0 开始）
+const HTML_SINK_CALLS = {
+    showModal: [0, 1],
+    openInstancePanel: [0]
+};
 
 // 第三方库（js/vendor/）原样放入，不检查
 const isVendorDir = full => path.relative(staticDir, full).split(path.sep).join('/') === 'js/vendor';
@@ -374,6 +385,117 @@ function readOperand(src, start) {
     return src.slice(start, i);
 }
 
+/** 从左括号位置找到配对的右括号，跳过引号和模板里的内容；找不到返回 -1 */
+function matchParen(src, open) {
+    let depth = 0;
+    const stack = [];
+    for (let i = open; i < src.length; i++) {
+        const c = src[i];
+        const top = stack[stack.length - 1];
+        if (top === '\'' || top === '"') {
+            if (c === '\\') { i++; continue; }
+            if (c === top || c === '\n') stack.pop();
+            continue;
+        }
+        if (top === '`') {
+            if (c === '\\') { i++; continue; }
+            if (c === '`') stack.pop();
+            else if (c === '$' && src[i + 1] === '{') { stack.push('${'); i++; }
+            continue;
+        }
+        if (c === '\'' || c === '"' || c === '`') { stack.push(c); continue; }
+        if (c === '{') { stack.push('{'); continue; }
+        if (c === '}') { stack.pop(); continue; }
+        if (c === '(') depth++;
+        else if (c === ')' && --depth === 0) return i;
+    }
+    return -1;
+}
+
+/** 去掉一段模板原文里的 ${...}，只留字面部分 */
+function stripInterpolations(text) {
+    let out = '';
+    for (let i = 0; i < text.length; i++) {
+        if (text[i] === '$' && text[i + 1] === '{') {
+            let d = 1;
+            i += 2;
+            while (i < text.length && d) {
+                if (text[i] === '{') d++;
+                else if (text[i] === '}') d--;
+                i++;
+            }
+            i--;
+            out += '0';
+            continue;
+        }
+        out += text[i];
+    }
+    return out;
+}
+
+/**
+ * ${表达式} 是否落在内联事件属性的值里（on*="..."）。
+ * 返回 null 表示不在；否则 { quoted } 表示是否紧跟在单引号后面（写成了 '${x}' 这种 JS 字符串）
+ */
+function inlineHandlerContext(src, tpl, exprStart) {
+    const before = stripInterpolations(src.slice(tpl.start + 1, exprStart - 2));
+    const re = /\son[a-z]+\s*=\s*"/g;
+    let last = null;
+    let m;
+    while ((m = re.exec(before))) last = m;
+    if (!last) return null;
+    const inside = before.slice(last.index + last[0].length);
+    if (inside.includes('"')) return null;
+    return { quoted: /'$/.test(inside) };
+}
+
+/** 能否直接放进内联事件的 JS 代码里（不在引号内） */
+function isJsSafe(expr, ctx, depth) {
+    let e = stripParens(expr.replace(/\/\*[\s\S]*?\*\//g, m => (m.includes('html-safe') ? ' __HTML_SAFE__ ' : ' ')));
+    if (e.includes('__HTML_SAFE__')) return true;
+    if (depth > 6) return false;
+    if (/^escapeHtml\(\s*JSON\.stringify\(/.test(e) && splitTop(e.slice('escapeHtml'.length), [')']).length <= 2) return true;
+    return isNumberLike(e, ctx, depth, isJsSafe);
+}
+
+/** 放在内联事件的单引号里（'${x}'）也安全的：只有数字 */
+function isQuotedJsSafe(expr, ctx, depth) {
+    const e = stripParens(expr.replace(/\/\*[\s\S]*?\*\//g, m => (m.includes('html-safe') ? ' __HTML_SAFE__ ' : ' ')));
+    if (e.includes('__HTML_SAFE__')) return true;
+    if (depth > 6) return false;
+    return isNumberLike(e, ctx, depth, isQuotedJsSafe);
+}
+
+/** 结果一定是数字、布尔或代码里写死的字面量 */
+function isNumberLike(e, ctx, depth, recurse) {
+    const q = splitTop(e, ['?']);
+    if (q.length > 1) {
+        const rest = e.slice(q[0].text.length + 1);
+        const branches = splitTop(rest, [':']);
+        if (branches.length >= 2) {
+            const a = branches[0].text;
+            return recurse(a, ctx, depth + 1) && recurse(rest.slice(a.length + 1), ctx, depth + 1);
+        }
+    }
+    const logic = splitTop(e, ['||', '??']);
+    if (logic.length > 1) return logic.every(part => recurse(part.text, ctx, depth + 1));
+    if (/^(!|typeof\s)/.test(e) || splitTop(e, ['===', '!==', '==', '!=', '>=', '<=']).length > 1) return true;
+    if (splitTop(e, [' - ', ' * ', ' / ', ' % ', ' + ']).length > 1) {
+        return splitTop(e, [' - ', ' * ', ' / ', ' % ', ' + ']).every(part => recurse(part.text, ctx, depth + 1));
+    }
+    if (/^-?\d+(\.\d+)?$/.test(e) || /^(true|false|null|undefined)$/.test(e)) return true;
+    if (/^'[\w .-]*'$/.test(e)) return true;
+    if (/^(Number|parseInt|parseFloat|Math\.\w+)\(/.test(e)) return true;
+    const prop = e.match(/^[\w$]+(?:\??\.[\w$]+|\[[^\]]+\])*\??\.([\w$]+)$/);
+    if (prop) return NUMERIC_PROPS.has(prop[1]);
+    if (/^[\w$]+$/.test(e)) {
+        if (NUMERIC_PROPS.has(e) || /^(i|j|n|idx|index|page|safePage)$/.test(e)) return true;
+        const init = findDeclaration(ctx.src, e, ctx.pos);
+        return init != null && recurse(init, { src: ctx.src, pos: ctx.pos - 1 }, depth + 1);
+    }
+    return false;
+}
+
 const lineOf = (src, pos) => src.slice(0, pos).split('\n').length;
 const HTML_TEXT = /<\/?[a-zA-Z]/;
 
@@ -394,14 +516,62 @@ for (const { file, rel } of sourceFiles) {
     const { templates, strings } = scan(src);
     let fileChecked = 0;
 
+    const report = (pos, expr, tag) => findings.push({
+        file: rel, line: lineOf(src, pos), expr: (tag || '') + expr.trim().replace(/\s+/g, ' ')
+    });
     for (const tpl of templates) {
         if (!HTML_TEXT.test(tpl.text)) continue;
         for (const expr of tpl.exprs) {
             fileChecked++;
-            if (!isSafe(expr.src, { src, pos: expr.start }, 0)) {
-                findings.push({ file: rel, line: lineOf(src, expr.start), expr: expr.src.trim().replace(/\s+/g, ' ') });
+            const handler = inlineHandlerContext(src, tpl, expr.start);
+            if (handler) {
+                const ok = handler.quoted
+                    ? isQuotedJsSafe(expr.src, { src, pos: expr.start }, 0)
+                    : isJsSafe(expr.src, { src, pos: expr.start }, 0);
+                if (!ok) report(expr.start, expr.src, '[内联事件，改用 escapeHtml(JSON.stringify(x))] ');
+                continue;
             }
+            if (!isSafe(expr.src, { src, pos: expr.start }, 0)) report(expr.start, expr.src);
         }
+    }
+    // 调用方负责转义的接口：showModal(标题, 内容) 等
+    const sinkRe = new RegExp('(^|[^\\w$.]|window\\.)(' + Object.keys(HTML_SINK_CALLS).join('|') + ')\\s*\\(', 'g');
+    let sink;
+    while ((sink = sinkRe.exec(src))) {
+        const open = sink.index + sink[0].length - 1;
+        if (/\bfunction\s*$/.test(src.slice(Math.max(0, sink.index - 20), sink.index + sink[1].length))) continue;
+        const close = matchParen(src, open);
+        if (close < 0) continue;
+        const inner = src.slice(open + 1, close);
+        let offset = open + 1;
+        splitTop(inner, [',']).forEach((arg, idx) => {
+            const argStart = offset + (arg.text.length - arg.text.trimStart().length);
+            offset += arg.text.length + 1;
+            if (!HTML_SINK_CALLS[sink[2]].includes(idx)) return;
+            const text = arg.text.trim();
+            if (!text) return;
+            fileChecked++;
+            const tag = `[${sink[2]} 的第 ${idx + 1} 个参数] `;
+            // 参数是局部变量、初始值是模板字面量时，按那个模板检查（模板可能很长，不走 findDeclaration）
+            let tplStart = text.startsWith('`') ? argStart : -1;
+            if (tplStart < 0 && /^[\w$]+$/.test(text)) {
+                const declRe = new RegExp('\\b(?:const|let|var)\\s+' + text.replace(/\$/g, '\\$') + '\\s*=\\s*', 'g');
+                let decl;
+                let found = -1;
+                while ((decl = declRe.exec(src)) && decl.index < argStart) found = decl.index + decl[0].length;
+                if (found >= 0 && src[found] === '`') tplStart = found;
+            }
+            if (tplStart >= 0) {
+                // 不含标签的模板上面没检查过，这里逐个检查；含标签的上面已经查过
+                const tpl = templates.find(x => x.start === tplStart);
+                if (tpl && !HTML_TEXT.test(tpl.text)) {
+                    tpl.exprs.filter(x => !isSafe(x.src, { src, pos: x.start }, 0))
+                        .forEach(x => report(x.start, x.src, tag));
+                }
+                return;
+            }
+            if (!isSafe(text, { src, pos: argStart }, 0)) report(argStart, text, tag);
+        });
     }
     // 字符串拼接：'<td>' + x + '</td>'
     for (const str of strings) {

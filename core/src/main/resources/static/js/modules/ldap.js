@@ -8,6 +8,31 @@ function ldapForm() {
     return document.getElementById('ldapConfigForm');
 }
 
+// 默认角色下拉框里各角色是否含「全部权限 *」（按角色代码），选中时提示、保存前确认
+let ldapWildcardRoles = new Set();
+
+function ldapDefaultRoleIsWildcard() {
+    const select = document.getElementById('ldapDefaultRole');
+    return !!select && ldapWildcardRoles.has(select.value);
+}
+
+/** 选中的默认角色含 * 时，在下拉框下方显示红字提示（提示节点按需创建在下拉框后面） */
+function updateLdapDefaultRoleWarning() {
+    const select = document.getElementById('ldapDefaultRole');
+    if (!select) return;
+    let warning = document.getElementById('ldapDefaultRoleWarning');
+    if (!warning) {
+        warning = document.createElement('small');
+        warning.id = 'ldapDefaultRoleWarning';
+        warning.className = 'ldap-role-warning';
+        warning.setAttribute('role', 'alert');
+        select.insertAdjacentElement('afterend', warning);
+        select.addEventListener('change', updateLdapDefaultRoleWarning);
+    }
+    warning.textContent = t('ldap.form.wildcardRoleWarning');
+    warning.hidden = !ldapDefaultRoleIsWildcard();
+}
+
 async function loadLdapRoles(selected) {
     const select = document.getElementById('ldapDefaultRole');
     if (!select) return;
@@ -23,10 +48,17 @@ async function loadLdapRoles(selected) {
     }
     const options = [('<option value="">' + t('ldap.form.noRole') + '</option>')];
     const codes = new Set();
+    ldapWildcardRoles = new Set();
     roles.forEach(r => {
         if (!r || !r.code) return;
         codes.add(r.code);
-        options.push(`<option value="${escapeHtml(r.code)}">${escapeHtml(r.name || r.code)}（${escapeHtml(r.code)}）</option>`);
+        if ((r.permissions || []).some(p => p && p.code === '*')) {
+            ldapWildcardRoles.add(r.code);
+        }
+        // 后端标了 grantable=false（角色里有自己没有的权限）的不能选；已保存的当前值保持可选，避免显示不出来
+        const locked = r.grantable === false && r.code !== selected;
+        const lockAttrs = locked ? ` disabled title="${escapeHtml(t('ldap.form.roleNotGrantable'))}"` : '';
+        options.push(`<option value="${escapeHtml(r.code)}"${lockAttrs}>${escapeHtml(r.name || r.code)}（${escapeHtml(r.code)}）</option>`);
     });
     // 没有读角色列表的权限时，至少保留当前值
     if (selected && !codes.has(selected)) {
@@ -34,6 +66,7 @@ async function loadLdapRoles(selected) {
     }
     select.innerHTML = options.join('');
     select.value = selected || '';
+    updateLdapDefaultRoleWarning();
 }
 
 function fillLdapForm(cfg) {
@@ -106,7 +139,12 @@ function showLdapResult(result) {
     box.textContent = text;
 }
 
-async function testLdapConnection() {
+// 测试连接、保存进行中时再点不重复发请求（runExclusive 见 utils.js）
+function testLdapConnection(button) {
+    return runExclusive('ldap-test', () => doTestLdapConnection(), button);
+}
+
+async function doTestLdapConnection() {
     const body = collectLdapForm();
     body.testUsername = (document.getElementById('ldapTestUsername').value || '').trim();
     body.testPassword = document.getElementById('ldapTestPassword').value || '';
@@ -130,11 +168,19 @@ async function testLdapConnection() {
     }
 }
 
-async function saveLdapConfig(event) {
+function saveLdapConfig(event) {
+    // 阻止表单默认提交放在锁外面：被忽略的重复提交也不能真的提交表单
     if (event) event.preventDefault();
+    return runExclusive('ldap-save', () => doSaveLdapConfig(), event && event.submitter);
+}
+
+async function doSaveLdapConfig() {
     const form = ldapForm();
     if (form.elements.skipCertVerify.checked && form.elements.enabled.checked
         && !await confirmDialog(t('ldap.msg.insecureConfirm'))) {
+        return;
+    }
+    if (ldapDefaultRoleIsWildcard() && !await confirmDialog(t('ldap.msg.wildcardRoleConfirm'))) {
         return;
     }
     try {

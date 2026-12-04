@@ -37,7 +37,7 @@ public class HarborController {
     public Map<String, String> getRegistry() {
         String registry = imageRegistryService.getRegistryHost(null);
         if (registry == null || registry.trim().isEmpty()) {
-            throw new BusinessException("无法解析镜像仓库地址，请在「凭据与组件」中配置镜像仓库");
+            throw new BusinessException("无法解析镜像仓库地址，请在「凭据与集成 → 组件」中配置镜像仓库");
         }
         Map<String, String> result = new HashMap<>();
         result.put("registry", registry.trim());

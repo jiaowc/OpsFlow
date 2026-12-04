@@ -24,7 +24,9 @@ public interface ProdDeployPolicy {
         /** 开启 Git 推送自动构建 */
         WEBHOOK_ENABLE,
         /** Git 推送触发构建（无用户会话） */
-        WEBHOOK_PUSH
+        WEBHOOK_PUSH,
+        /** 流水线视图里回滚到历史镜像版本 */
+        ROLLBACK
     }
 
     /**

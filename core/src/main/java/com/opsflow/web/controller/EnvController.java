@@ -17,6 +17,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 import com.opsflow.web.security.RequiresPermission;
+import com.opsflow.service.reference.ResourceDeletionGuard;
+import com.opsflow.spi.ResourceReferenceChecker;
 
 /**
  * 环境管理控制器
@@ -31,6 +33,9 @@ public class EnvController {
     @Autowired
     private ClusterMapper clusterMapper;
 
+    @Autowired
+    private ResourceDeletionGuard deletionGuard;
+
     /**
      * 创建环境
      */
@@ -44,6 +49,7 @@ public class EnvController {
         normalizeEnvType(env);
         validateEnv(env, null);
         applyCluster(env, request.getClusterId());
+        assertNoProdNamespaceConflict(env, null);
         env.setStatus(1);
         env.setCreateTime(LocalDateTime.now());
         env.setUpdateTime(LocalDateTime.now());
@@ -97,7 +103,9 @@ public class EnvController {
         }
         normalizeEnvType(env);
         validateEnv(env, id);
+        // clusterId 为 null（含请求里不带这个字段）表示解除集群，Env.clusterId 的更新策略保证 NULL 会写进库
         applyCluster(env, request.getClusterId());
+        assertNoProdNamespaceConflict(env, id);
         env.setUpdateTime(LocalDateTime.now());
         envMapper.updateById(env);
         
@@ -110,6 +118,8 @@ public class EnvController {
     @RequiresPermission("env:manage")
     @DeleteMapping("/{id}")
     public boolean deleteEnv(@PathVariable Long id) {
+        // 被流水线视图、构建记录（企业版还有上线任务）引用时拒绝，不再使用的改为禁用
+        deletionGuard.assertDeletable(ResourceReferenceChecker.ENV, id);
         return envMapper.deleteById(id) > 0;
     }
 
@@ -118,6 +128,38 @@ public class EnvController {
             throw new BusinessException("关联的集群不存在");
         }
         env.setClusterId(clusterId);
+    }
+
+    /**
+     * 同一集群的同一命名空间，只要两边有一个是生产环境就不能共用：否则只有非生产权限的人
+     * 也能把服务部署、回滚到生产命名空间。两个非生产环境共用（如 dev、test 共用一个命名空间）仍然允许。
+     * 没选集群或命名空间为空时不检查；已停用的环境也算在内（重新启用后同样会冲突）。
+     */
+    private void assertNoProdNamespaceConflict(Env env, Long excludeId) {
+        Long clusterId = env.getClusterId();
+        String namespace = env.getK8sNamespace() == null ? "" : env.getK8sNamespace().trim();
+        if (clusterId == null || namespace.isEmpty()) {
+            return;
+        }
+        List<Env> sameCluster = envMapper.selectList(new QueryWrapper<Env>().eq("cluster_id", clusterId));
+        for (Env other : sameCluster) {
+            if (other.getId() == null || other.getId().equals(excludeId)
+                    || !clusterId.equals(other.getClusterId())
+                    || other.getK8sNamespace() == null || !namespace.equals(other.getK8sNamespace().trim())) {
+                continue;
+            }
+            if (!env.isProdEnv() && !other.isProdEnv()) {
+                continue;
+            }
+            Cluster cluster = clusterMapper.selectById(clusterId);
+            String clusterName = cluster != null && cluster.getName() != null ? cluster.getName() : String.valueOf(clusterId);
+            if (other.isProdEnv()) {
+                throw new BusinessException("集群「" + clusterName + "」的命名空间「" + namespace + "」已被生产环境「"
+                        + other.getName() + "」使用，" + (env.isProdEnv() ? "两个生产环境" : "非生产环境") + "不能共用");
+            }
+            throw new BusinessException("集群「" + clusterName + "」的命名空间「" + namespace + "」已被非生产环境「"
+                    + other.getName() + "」使用，生产环境不能和非生产环境共用");
+        }
     }
 
     private void normalizeEnvType(Env env) {

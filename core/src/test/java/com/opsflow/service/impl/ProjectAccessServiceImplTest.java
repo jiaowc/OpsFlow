@@ -186,7 +186,7 @@ class ProjectAccessServiceImplTest {
         assertTrue(service.canViewService(10L));
         assertTrue(service.canOperateService(10L));
         assertDoesNotThrow(() -> service.assertCanOperateService(10L));
-        assertTrue(service.canViewService(404L), "服务不存在时同样不拦，由调用方报不存在");
+        assertTrue(service.canViewService(null), "没传服务时不拦");
     }
 
     @Test
@@ -221,5 +221,21 @@ class ProjectAccessServiceImplTest {
         loginAs(7L, "deploy:view");
         when(projectMemberMapper.selectOne(any(Wrapper.class))).thenReturn(null);
         assertThrows(BusinessException.class, () -> service.accessibleServiceIds(1L), "指定了无权访问的项目时直接拒绝");
+    }
+
+    /** 服务已被删除：遗留任务只有平台管理员能看、能操作；与「服务没有项目」的历史数据区分开 */
+    @Test
+    void deletedServiceIsOnlyVisibleToPlatformAdmins() {
+        loginAs(7L, "deploy:view");
+        String msg = "该任务所属的服务已被删除，仅平台管理员可查看";
+        assertFalse(service.canViewService(404L));
+        assertFalse(service.canOperateService(404L));
+        assertEquals(msg, assertThrows(BusinessException.class, () -> service.assertCanViewService(404L)).getMessage());
+        assertEquals(msg, assertThrows(BusinessException.class, () -> service.assertCanOperateService(404L)).getMessage());
+
+        loginAs(7L, "*");
+        assertTrue(service.canViewService(404L));
+        assertTrue(service.canOperateService(404L));
+        assertDoesNotThrow(() -> service.assertCanOperateService(404L));
     }
 }

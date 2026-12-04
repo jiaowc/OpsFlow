@@ -12,6 +12,7 @@ import com.opsflow.dao.mapper.UserMapper;
 import com.opsflow.dao.model.Project;
 import com.opsflow.dao.model.ProjectMember;
 import com.opsflow.dao.model.Service;
+import com.opsflow.common.util.UserDisplayName;
 import com.opsflow.dao.model.User;
 import com.opsflow.spi.ResourceReferenceChecker;
 import com.opsflow.service.ProjectAccessService;
@@ -332,8 +333,7 @@ public class ProjectController {
     }
 
     private String displayName(User user) {
-        return user.getRealName() != null && !user.getRealName().trim().isEmpty()
-                ? user.getRealName().trim() + "(" + user.getUsername() + ")" : user.getUsername();
+        return UserDisplayName.of(user);
     }
 
     private static String trimToNull(String value) {

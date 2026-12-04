@@ -109,13 +109,16 @@ function buildCredentialConfigFields(credentialType, configData) {
     }
 }
 
+// 密钥类字段照原值保存：密码首尾的空格、私钥和 kubeconfig 末尾的换行都是内容的一部分，只用 trim 判断是否为空
+const CREDENTIAL_SECRET_FIELDS = new Set(['password', 'token', 'apiKey', 'clientSecret', 'privateKey', 'passphrase', 'configContent']);
+
 function collectCredentialConfig(form, credentialType) {
     const formData = new FormData(form);
     const config = {};
     const putIfPresent = (key) => {
         const val = formData.get(key);
         if (val != null && String(val).trim() !== '') {
-            config[key] = String(val).trim();
+            config[key] = CREDENTIAL_SECRET_FIELDS.has(key) ? String(val) : String(val).trim();
         }
     };
 
@@ -167,10 +170,11 @@ async function loadCredentials() {
             renderCredentialList(credentials || []);
             return;
         }
+        renderListLoadFailed(list, 5, await handleApiError(response));
     } catch (error) {
         console.error('Load credentials error:', error);
+        renderListLoadFailed(list, 5, error.message);
     }
-    renderCredentialList([]);
 }
 window.loadCredentials = loadCredentials;
 
@@ -243,8 +247,7 @@ function showCreateCredentialModal() {
                 loadCredentials();
                 closeModal();
             } else {
-                const err = await response.text();
-                notify((t('common.createFailed') + ': ') + err);
+                notify((t('common.createFailed') + ': ') + await handleApiError(response));
             }
         } catch (error) {
             notify((t('common.createFailed') + ': ') + error.message);
@@ -304,7 +307,7 @@ async function editCredential(id) {
                 loadCredentials();
                 closeModal();
             } else {
-                notify((t('common.updateFailed') + ': ') + await updateResp.text());
+                notify((t('common.updateFailed') + ': ') + await handleApiError(updateResp));
             }
         });
     } catch (error) {
@@ -321,10 +324,10 @@ async function deleteCredential(id) {
             notify(t('common.deleteOk'));
             loadCredentials();
         } else {
-            notify(t('common.deleteFailed'));
+            notify(t('common.deleteFailed') + ': ' + await handleApiError(response), 'error');
         }
     } catch (error) {
-        notify(t('common.deleteFailed'));
+        notify(t('common.deleteFailed') + ': ' + error.message, 'error');
     }
 }
 window.deleteCredential = deleteCredential;
@@ -356,6 +359,19 @@ function renderComponentCredentialOptions(componentType, selectedId) {
         const sel = String(c.id) === String(selectedId) ? ' selected' : '';
         options.push(`<option value="${c.id}"${sel}>${escapeHtml(c.name)} (${escapeHtml(getCredentialTypeLabel(c.credentialType))})</option>`);
     });
+    // 当前关联的钥匙串已停用或已不存在：保留原值并标注，不落到「手动填写」把关联清掉
+    const current = selectedId == null ? '' : String(selectedId);
+    if (current && !list.some(c => String(c.id) === current)) {
+        const credential = cachedCredentials.find(c => String(c.id) === current);
+        if (!credential) {
+            options.push(keptOptionHtml(current, t('common.optionMissing', { name: '#' + current }), 'missing'));
+        } else {
+            const name = `${credential.name} (${getCredentialTypeLabel(credential.credentialType)})`;
+            options.push(credential.status === 1
+                ? keptOptionHtml(current, name, 'kept')
+                : keptOptionHtml(current, t('common.optionDisabled', { name }), 'disabled'));
+        }
+    }
     return options.join('');
 }
 
@@ -404,6 +420,7 @@ function buildComponentCredentialField(component) {
                     <option value="username_password" ${component.authType === 'username_password' ? 'selected' : ''}>${t('keychain.type.usernamePassword')}</option>
                     <option value="token" ${component.authType === 'token' ? 'selected' : ''}>Token</option>
                     <option value="oauth" ${component.authType === 'oauth' ? 'selected' : ''}>OAuth</option>
+                    <option value="none" ${component.authType === 'none' ? 'selected' : ''}>${t('keychain.authType.none')}</option>
                 </select>
             </div>
             <div id="authConfigFields"></div>
@@ -418,6 +435,10 @@ function collectComponentAuthData(form) {
         return { credentialId: parseInt(credentialId, 10) };
     }
     const authType = formData.get('authType');
+    if (authType === 'none') {
+        // 无需认证：不带 authConfig，后端也不保存
+        return { authType };
+    }
     const authConfig = {};
     if (authType === 'api_key') {
         authConfig.apiKey = formData.get('apiKey') || '';

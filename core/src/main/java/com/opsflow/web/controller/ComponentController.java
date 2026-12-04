@@ -12,6 +12,8 @@ import com.opsflow.dao.model.Component;
 import com.opsflow.integration.registry.ImageRegistryService;
 import com.opsflow.service.ComponentAuthQueryService;
 import com.opsflow.service.CredentialService;
+import com.opsflow.service.reference.ResourceDeletionGuard;
+import com.opsflow.spi.ResourceReferenceChecker;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.BeanUtils;
@@ -41,6 +43,9 @@ public class ComponentController {
 
     @Autowired
     private ComponentMapper componentMapper;
+
+    @Autowired
+    private ResourceDeletionGuard deletionGuard;
 
     @Autowired
     private CredentialService credentialService;
@@ -234,6 +239,8 @@ public class ComponentController {
      */
     @DeleteMapping("/{id}")
     public boolean deleteComponent(@PathVariable Long id) {
+        // 服务还关联着该组件时不能删：删掉后拉代码会悄悄不带凭据，私有库只报看不懂的认证错误
+        deletionGuard.assertDeletable(ResourceReferenceChecker.COMPONENT, id);
         boolean deleted = componentMapper.deleteById(id) > 0;
         if (deleted) {
             invalidateComponentTestCache(id);
@@ -309,7 +316,7 @@ public class ComponentController {
 
             if (!componentAuthQueryService.hasAuth(component)) {
                 result.put("success", false);
-                result.put("message", "组件认证配置不能为空，请关联钥匙串或填写认证信息");
+                result.put("message", "组件认证配置不能为空，请关联凭据或填写认证信息");
                 return result;
             }
 
@@ -574,7 +581,7 @@ public class ComponentController {
 
         result.put("success", false);
         result.put("message", "认证失败（HTTP 401）。GitHub API 不支持网页登录密码，请使用 Personal Access Token (PAT)："
-                + "在钥匙串中选择「Token」类型存放 PAT，或在「账户密码」的密码栏填写 PAT（非 GitHub 登录密码）。"
+                + "在凭据中选择「Token」类型存放 PAT，或在「账户密码」的密码栏填写 PAT（非 GitHub 登录密码）。"
                 + "创建路径：GitHub → Settings → Developer settings → Personal access tokens");
         return result;
     }
@@ -713,15 +720,15 @@ public class ComponentController {
         if (request.getCredentialId() != null) {
             com.opsflow.api.dto.CredentialDTO credential = credentialService.getById(request.getCredentialId());
             if (credential == null) {
-                throw new IllegalArgumentException("关联的钥匙串不存在");
+                throw new IllegalArgumentException("关联的凭据不存在");
             }
             if (credential.getStatus() == null || credential.getStatus() != 1) {
-                throw new IllegalArgumentException("关联的钥匙串未启用");
+                throw new IllegalArgumentException("关联的凭据未启用");
             }
             return;
         }
         if (request.getAuthType() == null || request.getAuthType().trim().isEmpty()) {
-            throw new IllegalArgumentException("请选择钥匙串或填写认证类型");
+            throw new IllegalArgumentException("请选择凭据或填写认证类型");
         }
     }
 
@@ -773,7 +780,7 @@ public class ComponentController {
         if (request.getCredentialId() != null) {
             com.opsflow.api.dto.CredentialDTO credential = credentialService.getById(request.getCredentialId());
             if (credential == null) {
-                throw new IllegalArgumentException("关联的钥匙串不存在");
+                throw new IllegalArgumentException("关联的凭据不存在");
             }
             component.setCredentialId(request.getCredentialId());
             component.setAuthType(mapCredentialTypeToAuthType(credential.getCredentialType()));

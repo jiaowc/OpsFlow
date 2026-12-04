@@ -4,6 +4,7 @@ import com.opsflow.service.PermissionService;
 import com.opsflow.web.controller.AuthController;
 import com.opsflow.web.exception.ErrorResponses;
 import com.opsflow.web.security.RequiresPermission;
+import com.opsflow.web.security.SessionAccountChecker;
 import com.opsflow.web.security.SessionPermissionResolver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -37,7 +38,7 @@ public class AuthInterceptor implements HandlerInterceptor {
     private SessionPermissionResolver sessionPermissionResolver;
 
     @Autowired
-    private com.opsflow.dao.mapper.UserMapper userMapper;
+    private SessionAccountChecker sessionAccountChecker;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
@@ -71,10 +72,13 @@ public class AuthInterceptor implements HandlerInterceptor {
                 reject(response, HttpStatus.UNAUTHORIZED, "未登录，请先登录", null);
                 return false;
             }
-            if (!isAccountUsable(session.getAttribute("userId"))) {
-                // 账号在登录之后被禁用或删除：旧会话立即作废，而不是等它自己过期
+            SessionAccountChecker.Status status = sessionAccountChecker.check(session);
+            if (status != SessionAccountChecker.Status.OK) {
+                // 账号在登录之后被禁用、删除，或改过密码、两步验证：旧会话立即作废，而不是等它自己过期
                 session.invalidate();
-                reject(response, HttpStatus.UNAUTHORIZED, "账号已被禁用或删除，请重新登录", null);
+                reject(response, HttpStatus.UNAUTHORIZED,
+                        status == SessionAccountChecker.Status.REVOKED
+                                ? "登录凭证已变更，请重新登录" : "账号已被禁用或删除，请重新登录", null);
                 return false;
             }
             if (Boolean.TRUE.equals(session.getAttribute(AuthController.MUST_CHANGE_PASSWORD_KEY))
@@ -93,15 +97,6 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
 
         return true;
-    }
-
-    /** 每次请求按主键查一次用户状态（主键查询，开销可忽略），保证禁用/删除对已登录会话即时生效。 */
-    private boolean isAccountUsable(Object userId) {
-        if (!(userId instanceof Long)) {
-            return false;
-        }
-        com.opsflow.dao.model.User user = userMapper.selectById((Long) userId);
-        return user != null && (user.getStatus() == null || user.getStatus() == 1);
     }
 
     private boolean checkPermission(Object handler, HttpSession session, HttpServletResponse response) throws Exception {

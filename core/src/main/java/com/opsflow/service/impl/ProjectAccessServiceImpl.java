@@ -37,6 +37,8 @@ public class ProjectAccessServiceImpl implements ProjectAccessService {
     private PermissionService permissionService;
 
     /** 当前请求的身份信息；null 表示非 Web 请求 */
+    static final String DELETED_SERVICE_MESSAGE = "该任务所属的服务已被删除，仅平台管理员可查看";
+
     private static final class Caller {
         Long userId;
         boolean platformAdmin;
@@ -127,41 +129,73 @@ public class ProjectAccessServiceImpl implements ProjectAccessService {
 
     @Override
     public boolean canViewService(Long serviceId) {
-        Long projectId = projectOfService(serviceId);
-        return projectId == null || roleOf(projectId) != null;
+        ServiceRef ref = lookupService(serviceId);
+        if (ref.deleted) {
+            return isPlatformAdmin();
+        }
+        return ref.projectId == null || roleOf(ref.projectId) != null;
     }
 
     @Override
     public void assertCanViewService(Long serviceId) {
-        if (!canViewService(serviceId)) {
+        ServiceRef ref = lookupService(serviceId);
+        if (ref.deleted) {
+            assertPlatformAdminForDeletedService();
+        } else if (ref.projectId != null && roleOf(ref.projectId) == null) {
             throw new BusinessException("无权访问该服务所属项目，请联系项目管理员添加成员");
         }
     }
 
     @Override
     public boolean canOperateService(Long serviceId) {
-        Long projectId = projectOfService(serviceId);
-        if (projectId == null) {
+        ServiceRef ref = lookupService(serviceId);
+        if (ref.deleted) {
+            return isPlatformAdmin();
+        }
+        if (ref.projectId == null) {
             return true;
         }
-        String role = roleOf(projectId);
+        String role = roleOf(ref.projectId);
         return role != null && !ProjectMember.ROLE_VIEWER.equals(role);
     }
 
     @Override
     public void assertCanOperateService(Long serviceId) {
-        Long projectId = projectOfService(serviceId);
-        if (projectId != null) {
-            assertCanOperateProject(projectId);
+        ServiceRef ref = lookupService(serviceId);
+        if (ref.deleted) {
+            assertPlatformAdminForDeletedService();
+        } else if (ref.projectId != null) {
+            assertCanOperateProject(ref.projectId);
         }
     }
 
-    private Long projectOfService(Long serviceId) {
+    private void assertPlatformAdminForDeletedService() {
+        if (!isPlatformAdmin()) {
+            throw new BusinessException(DELETED_SERVICE_MESSAGE);
+        }
+    }
+
+    /**
+     * 查服务归属。区分两种「拿不到项目」的情况：
+     * 服务没有项目（历史数据，对所有人开放，保持不变）；服务已被删除（遗留任务只给平台管理员看）。
+     */
+    private ServiceRef lookupService(Long serviceId) {
+        ServiceRef ref = new ServiceRef();
         if (serviceId == null) {
-            return null;
+            return ref;
         }
         com.opsflow.dao.model.Service service = serviceMapper.selectById(serviceId);
-        return service != null ? service.getProjectId() : null;
+        if (service == null) {
+            ref.deleted = true;
+        } else {
+            ref.projectId = service.getProjectId();
+        }
+        return ref;
+    }
+
+    private static final class ServiceRef {
+        Long projectId;
+        boolean deleted;
     }
 
     private Caller caller() {

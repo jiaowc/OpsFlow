@@ -10,12 +10,63 @@ let mockServices = [];
 let pipelineStepCounter = 0;
 let pipelineParamCounter = 0;
 
-// 未登录时跳到登录页，带上当前地址（next），登录后回到原页面（如通知里的 Job 详情深链）
-function redirectToLogin() {
+/**
+ * 登录页地址：带上当前地址（next），登录后回到原页面（如通知里的流水线任务详情深链）；
+ * reason 为 'expired' 时登录页提示「登录已过期」。
+ */
+function buildLoginUrl(reason) {
+    const params = new URLSearchParams();
+    if (reason) params.set('reason', reason);
     const here = window.location.pathname + window.location.search + window.location.hash;
-    const next = here && here !== '/' && !here.startsWith('/index.html') ? '?next=' + encodeURIComponent(here) : '';
-    window.location.href = '/index.html' + next;
+    if (here && here !== '/' && !here.startsWith('/index.html')) params.set('next', here);
+    const query = params.toString();
+    return '/index.html' + (query ? '?' + query : '');
 }
+
+// 未登录时跳到登录页
+function redirectToLogin(reason) {
+    window.location.href = buildLoginUrl(reason);
+}
+
+// ---- 会话过期：页面打开后任何 /api/ 请求返回 401，都统一跳登录页 ----
+// 后端对 /api/** 未登录、会话被作废统一回 401（AuthInterceptor）。在公共的 fetch 入口拦一次，
+// 页面模块和企业版扩展不用各自处理；响应照常交给调用方，跳转只做一次（并发请求、轮询不重复跳）。
+// 登录、取当前用户、退出这三个接口本身就处理未登录，不在这里跳。
+const SESSION_GUARD_SKIP = ['/api/auth/login', '/api/auth/user', '/api/auth/logout'];
+let sessionExpiredHandled = false;
+
+function isSessionGuardedUrl(input) {
+    try {
+        const raw = typeof input === 'string' ? input : (input && input.url) || String(input);
+        const url = new URL(raw, window.location.href);
+        if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/')) return false;
+        return !SESSION_GUARD_SKIP.some(p => url.pathname === p || url.pathname.startsWith(p + '/'));
+    } catch (e) {
+        return false;
+    }
+}
+
+function handleSessionExpired() {
+    if (sessionExpiredHandled) return;
+    sessionExpiredHandled = true;
+    window.redirectToLogin('expired');
+}
+
+(function installSessionGuard() {
+    const rawFetch = window.fetch;
+    if (typeof rawFetch !== 'function') return;
+    window.fetch = function (input, init) {
+        return rawFetch.call(window, input, init).then(response => {
+            if (response && response.status === 401 && isSessionGuardedUrl(input)) {
+                handleSessionExpired();
+            }
+            return response;
+        });
+    };
+})();
+
+window.buildLoginUrl = buildLoginUrl;
+window.redirectToLogin = redirectToLogin;
 
 // 检查登录状态；返回 true 表示已登录且可以继续初始化页面
 async function checkAuth() {
@@ -259,14 +310,26 @@ function getCurrentProjectId() {
 window.getCurrentProjectId = getCurrentProjectId;
 
 /** 当前用户可见项目（含 myRole），force=true 时重新拉取 */
-async function loadProjectOptions(force) {
+/**
+ * 项目列表（带缓存）。失败时默认返回空数组（下拉框等场景）；
+ * options.throwOnError 为 true 时改为抛出带原因的错误、不覆盖缓存，项目管理列表据此显示「加载失败」而不是「没有项目」。
+ */
+async function loadProjectOptions(force, options) {
     if (cachedProjectOptions && !force) {
         return cachedProjectOptions;
     }
+    const throwOnError = !!(options && options.throwOnError);
     try {
         const resp = await fetch('/api/project/list');
-        cachedProjectOptions = resp.ok ? ((await resp.json()) || []) : [];
+        if (!resp.ok) {
+            const reason = typeof handleApiError === 'function' ? await handleApiError(resp) : ('HTTP ' + resp.status);
+            if (throwOnError) throw new Error(reason);
+            cachedProjectOptions = [];
+        } else {
+            cachedProjectOptions = (await resp.json()) || [];
+        }
     } catch (e) {
+        if (throwOnError) throw e;
         cachedProjectOptions = [];
     }
     return cachedProjectOptions;
@@ -647,6 +710,7 @@ function showSection(sectionId, element, options) {
     const targetSection = document.getElementById(sectionId + '-section');
     if (targetSection) {
         targetSection.classList.add('active');
+        resetSectionDirtyState(targetSection);
     }
     
     // 更新菜单项状态
@@ -800,7 +864,7 @@ function showModal(title, content, onConfirm, options) {
                     ${/* html-safe: 约定：内容由调用方传入已转义的 HTML */ content}
                 </div>
                 <div class="modal-footer">
-                    <button class="btn-secondary" onclick="closeModal()">${t('common.cancel')}</button>
+                    <button class="btn-secondary" onclick="closeModal()">${onConfirm ? t('common.cancel') : t('common.close')}</button>
                     ${onConfirm ? `<button class="btn-primary" onclick="confirmModal()">${t('common.confirm')}</button>` : ''}
                 </div>
             </div>
@@ -829,21 +893,22 @@ document.addEventListener('keydown', event => {
     closeModalAfterDiscardConfirm();
 });
 
-// ---- Esc 关闭前的「未保存内容」确认 ----
-// 基线是表单控件的值快照：showModal 时记一次，用户第一次聚焦表单（还没改过）时再记一次，
-// 盖住打开后异步回填的下拉框、默认值。只有用户亲手改过（可信的 input / change）且当前值和基线不同才算有改动，
-// 代码回填、派发的事件不算；没有表单控件的只读弹窗永远不算有改动。
-const MODAL_FIELD_SELECTOR = 'input:not([type=button]):not([type=submit]):not([type=reset]):not([type=hidden]), select, textarea, [contenteditable=""], [contenteditable="true"]';
-let modalFieldBaseline = null;
-let modalUserEdited = false;
-/** 每次 showModal / closeModal 加一，确认框回来时弹窗已经换了内容就不再关 */
-let modalGeneration = 0;
-let modalDiscardAsking = false;
+// ---- 表单「有没有未保存的改动」：弹窗（Esc 关闭前确认）和页面里的表单（切换语言时不重新加载）共用 ----
+// 基线是容器内表单控件的值快照：容器第一次被检查时记一次，用户第一次聚焦表单（还没改过）时再记一次，
+// 盖住异步回填的下拉框、默认值。只有用户亲手改过（可信的 input / change）且当前值和基线不同才算有改动，
+// 代码回填、派发的事件不算；没有表单控件的容器永远不算有改动。
+// 容器：通用弹窗的 .modal-body；页面（.content-section）里的 <form> 和标了 data-dirty-scope 的区域。
+// 列表的搜索框、筛选框不在这些容器里，不算。
+const FORM_FIELD_SELECTOR = 'input:not([type=button]):not([type=submit]):not([type=reset]):not([type=hidden]), select, textarea, [contenteditable=""], [contenteditable="true"]';
+const MODAL_BODY_SELECTOR = '#modalContainer .modal-overlay[data-generic-modal] .modal-body';
+const DIRTY_ROOT_SELECTOR = MODAL_BODY_SELECTOR + ', .content-section form, .content-section [data-dirty-scope]';
+/** 每个容器一份状态：{ baseline, edited }；容器被换掉（弹窗重开、页面重绘）状态随旧元素一起丢弃 */
+const fieldDirtyStates = new WeakMap();
 
-function modalFieldSnapshot() {
-    const body = document.querySelector('#modalContainer .modal-overlay[data-generic-modal] .modal-body');
-    if (!body) return '';
-    return JSON.stringify(Array.from(body.querySelectorAll(MODAL_FIELD_SELECTOR), el => {
+/** 容器内表单控件的值快照（JSON 字符串），用来比较有没有改动 */
+function fieldSnapshot(root) {
+    if (!root) return '';
+    return JSON.stringify(Array.from(root.querySelectorAll(FORM_FIELD_SELECTOR), el => {
         if (el.isContentEditable && !('value' in el)) return el.textContent;
         if (el.type === 'checkbox' || el.type === 'radio') return el.checked;
         if (el.multiple && el.options) return Array.from(el.selectedOptions, o => o.value);
@@ -851,27 +916,68 @@ function modalFieldSnapshot() {
     }));
 }
 
-function resetModalDirtyState() {
-    modalGeneration++;
-    modalUserEdited = false;
-    modalFieldBaseline = isGenericModalOpen() ? modalFieldSnapshot() : null;
+/** 以当前值为基线、清掉改动标记（打开弹窗、进入页面、表单换内容时调用） */
+function resetRootDirty(root) {
+    if (root) fieldDirtyStates.set(root, { baseline: fieldSnapshot(root), edited: false });
 }
 
-function isInGenericModalBody(target) {
-    return !!(target && target.closest && target.closest('#modalContainer .modal-overlay[data-generic-modal] .modal-body'));
+/** 用户亲手改过、且当前值和基线不同 */
+function isRootDirty(root) {
+    const state = root && fieldDirtyStates.get(root);
+    return !!(state && state.edited && fieldSnapshot(root) !== state.baseline);
+}
+
+/** 页面里的表单：进入页面时清掉上次留下的改动标记（加载逻辑随后会用服务端的值回填） */
+function resetSectionDirtyState(section) {
+    if (!section) return;
+    section.querySelectorAll('form, [data-dirty-scope]').forEach(resetRootDirty);
+}
+
+/** 当前激活页面里有没有用户改过还没保存的表单 */
+function isActiveSectionDirty() {
+    const section = document.querySelector('.content-section.active');
+    return !!section && Array.from(section.querySelectorAll('form, [data-dirty-scope]')).some(isRootDirty);
+}
+
+function dirtyRootOf(target) {
+    return target && target.closest ? target.closest(DIRTY_ROOT_SELECTOR) : null;
 }
 
 document.addEventListener('focusin', event => {
-    if (event.isTrusted && !modalUserEdited && isInGenericModalBody(event.target) && event.target.matches(MODAL_FIELD_SELECTOR)) {
-        modalFieldBaseline = modalFieldSnapshot();
-    }
+    const root = event.isTrusted && event.target.matches && event.target.matches(FORM_FIELD_SELECTOR) ? dirtyRootOf(event.target) : null;
+    if (!root) return;
+    const state = fieldDirtyStates.get(root);
+    if (!state || !state.edited) resetRootDirty(root);
 }, true);
 ['input', 'change'].forEach(type => document.addEventListener(type, event => {
-    if (event.isTrusted && isInGenericModalBody(event.target)) modalUserEdited = true;
+    const root = event.isTrusted ? dirtyRootOf(event.target) : null;
+    if (!root) return;
+    if (!fieldDirtyStates.has(root)) resetRootDirty(root);
+    fieldDirtyStates.get(root).edited = true;
 }, true));
 
+window.fieldSnapshot = fieldSnapshot;
+window.isRootDirty = isRootDirty;
+window.resetRootDirty = resetRootDirty;
+window.resetSectionDirtyState = resetSectionDirtyState;
+window.isActiveSectionDirty = isActiveSectionDirty;
+
+// ---- Esc 关闭前的「未保存内容」确认（弹窗用上面的公共函数） ----
+/** 每次 showModal / closeModal 加一，确认框回来时弹窗已经换了内容就不再关 */
+let modalGeneration = 0;
+let modalDiscardAsking = false;
+
+function genericModalBody() {
+    return document.querySelector(MODAL_BODY_SELECTOR);
+}
+
+function resetModalDirtyState() {
+    modalGeneration++;
+    resetRootDirty(genericModalBody());
+}
+
 function isModalDirty() {
-    return modalUserEdited && modalFieldBaseline !== null && modalFieldSnapshot() !== modalFieldBaseline;
+    return isRootDirty(genericModalBody());
 }
 
 /** Esc 用：表单有未保存的改动先用 confirmDialog 确认，选「继续编辑」时弹窗和焦点不动 */
@@ -985,8 +1091,16 @@ window.onLocaleChange = function () {
     if (typeof applyI18n === 'function') {
         applyI18n(document);
     }
-    // JS 渲染的列表不带 data-i18n，按新语言重新加载当前页面
-    reloadActiveSection();
+    // JS 渲染的列表不带 data-i18n，按新语言重新加载当前页面；
+    // 页面里有用户改过还没保存的表单时不重新加载（会用服务端的值覆盖输入），只刷新静态文案并提示一次
+    const keepSection = isActiveSectionDirty();
+    const keepModal = isGenericModalOpen() && isModalDirty();
+    if (!keepSection) {
+        window.reloadActiveSection();
+    }
+    if (keepSection || keepModal) {
+        notify(t('common.localeKeptUnsaved'), 'info');
+    }
     if (typeof loadAppVersion === 'function') {
         loadAppVersion();
     }
@@ -999,7 +1113,8 @@ window.onLocaleChange = function () {
         document.title = (getSectionTitle(sectionId) || 'OPSFLOW') + ' - OPSFLOW';
     }
     // 开着的通用弹窗登记了重绘回调的，按新语言重绘
-    if (modalLocaleRefresh && isGenericModalOpen()) {
+    // 弹窗表单改过的不重绘（重绘会清空输入），静态文案已由上面的 applyI18n 刷新
+    if (modalLocaleRefresh && isGenericModalOpen() && !keepModal) {
         try {
             modalLocaleRefresh();
         } catch (e) {

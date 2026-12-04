@@ -17,6 +17,8 @@
  *   2. 页面和脚本里用到的 key 都有定义（data-i18n* 属性、t('key')）
  *   3. --strict 指定的文件里没有硬编码中文
  *   4. 列出没有被引用的 key（仅提示）
+ *   5. 文案规范：中文文案（zh）的值不能违反 scripts/dev/copy-rules.json 里的规则（禁用词、半角冒号、中英文之间的空格），
+ *      规则和例外都写在配置文件里，不在脚本里写死；不通过时退出码为 1
  *
  * 不算硬编码中文的情况：注释；HTML 里由 data-i18n*、data-i18n-skip 接管的文本和属性（同一行的其他中文照样算）、<title>；
  * JS 里行尾带 // i18n-ignore 的行；文案文件本身（js/i18n/）。
@@ -261,6 +263,28 @@ const extJava = [].concat(...extModules.map(m => walkExt(m.javaDir, /\.java$/, [
 const allCode = files.filter(f => !isMessageFile(f)).map(f => sources[f]).concat(extJava).join('\n');
 const unused = Object.keys(zh).filter(k => !used.has(k) && !allCode.includes(`'${k}'`) && !allCode.includes(`"${k}"`)
     && ![...usedPrefixes].some(p => k.startsWith(p)));
+
+// ---- 5. 文案规范（只看中文值；规则见 copy-rules.json）
+const copyRulesFile = path.join(__dirname, 'copy-rules.json');
+const copyViolations = [];
+if (fs.existsSync(copyRulesFile)) {
+    const copyRules = JSON.parse(fs.readFileSync(copyRulesFile, 'utf8'));
+    const rules = (copyRules.rules || []).map(r => ({ ...r, re: new RegExp(r.pattern) }));
+    const allow = copyRules.allow || {};
+    for (const [key, value] of Object.entries(zh)) {
+        if (typeof value !== 'string') continue;
+        // 占位符 {name} 不算文字
+        const text = value.replace(/\{[\w.]+\}/g, '');
+        for (const r of rules) {
+            if ((allow[key] || []).includes(r.id)) continue;
+            if (r.re.test(text)) {
+                const where = extKeyOwner[key] ? 'ext/' + extKeyOwner[key] + '/messages.json' : '核心';
+                copyViolations.push(`${key}（${where}）: ${r.message}: ${value.slice(0, 60)}`);
+            }
+        }
+    }
+}
+copyViolations.forEach(v => errors.push('文案规范: ' + v));
 
 // ---- 输出
 console.log(`static 目录: ${path.relative(repoRoot, staticDir)}` +

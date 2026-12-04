@@ -222,4 +222,36 @@ class ImageRegistryServiceTest {
         assertFalse(service.isRegistryType("gitlab"));
         assertEquals(false, service.testConnection(component(9, "gitlab", "x")).get("success"));
     }
+
+    /** 能浏览的仓库：某个项目的仓库列表没取全，汇总出来的版本列表也要标明没取全，前端才会提示 */
+    @Test
+    void serviceVersionsKeepTheIncompleteMarkFromRepositoryLists() {
+        StubProvider browsable = new StubProvider("harbor", false) {
+            @Override
+            public boolean supportsBrowse() {
+                return true;
+            }
+
+            @Override
+            public List<String> listNamespaces(RegistryConnection connection) {
+                return Arrays.asList("prod", "dev");
+            }
+
+            @Override
+            public List<String> listRepositories(RegistryConnection connection, String namespace) {
+                List<String> repos = Arrays.asList("order", "pay");
+                return "dev".equals(namespace) ? PartialList.truncated(repos, PartialList.REASON_PAGES) : repos;
+            }
+        };
+        service.setProviders(Collections.singletonList(browsable));
+        when(componentMapper.selectList(any())).thenReturn(Collections.singletonList(
+                component(2, "harbor", "https://harbor.local")));
+
+        assertEquals(null, PartialList.reasonOf(service.listServiceVersions("order", "prod")));
+        assertEquals(PartialList.REASON_PAGES, PartialList.reasonOf(service.listServiceVersions("order", "dev")));
+        List<String> all = service.listServiceVersions("order", null);
+        assertEquals(Arrays.asList("2:prod/order", "2:dev/order"), all);
+        assertEquals(PartialList.REASON_PAGES, PartialList.reasonOf(all));
+        assertEquals(PartialList.REASON_PAGES, PartialList.reasonOf(service.listImages("dev")));
+    }
 }

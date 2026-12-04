@@ -14,6 +14,7 @@ import com.opsflow.common.util.JobNumberGenerator;
 import com.opsflow.dao.mapper.*;
 import com.opsflow.dao.model.*;
 import com.opsflow.service.ProjectAccessService;
+import com.opsflow.spi.ProdDeployPolicy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -53,6 +54,9 @@ public class PipelineRollbackService {
     @Autowired
     private PipelineJobRunner runner;
 
+    @Autowired
+    private ProdDeployPolicy prodDeployPolicy;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public List<RollbackCandidateDTO> listRollbackCandidates(Long jobId) {
@@ -61,6 +65,8 @@ public class PipelineRollbackService {
             throw new NotFoundException("流水线任务不存在");
         }
         BuildJob latest = support.resolveLatestJobInGroup(support.resolveAnchorJob(ref));
+        // 打开回滚弹窗时就告诉用户不能回滚的原因
+        assertRollbackAllowed(latest);
         List<BuildJob> successJobs = listSuccessfulJobsWithImage(latest.getServiceId(), latest.getEnvId());
         String currentImage = support.firstNonEmpty(latest.getImageFullName(),
                 support.parseBuildParamMap(latest.getBuildParameters()).get("imageFullName"),
@@ -116,15 +122,14 @@ public class PipelineRollbackService {
         }
         support.assertNoRunningBuild(latest.getServiceId(), latest.getEnvId());
 
-        Pipeline origin = pipelineMapper.selectById(latest.getPipelineTemplateId());
-        if (origin == null || origin.getStatus() == null || origin.getStatus() != 1) {
-            throw new BusinessException("Pipeline 模版不存在或已禁用");
-        }
+        Pipeline origin = PipelineJobSupport.requireEnabledPipeline(
+                pipelineMapper.selectById(latest.getPipelineTemplateId()));
         if (!PipelineTypes.supportsImageRollback(origin.getPipelineType())) {
             throw new BusinessException("仅 CD / CI/CD 流水线支持回滚到历史镜像版本");
         }
 
-        Env env = envMapper.selectById(latest.getEnvId());
+        // 先按生产部署策略判断，再要求二次确认，避免用户确认后才被拒
+        Env env = assertRollbackAllowed(latest);
         if (env != null && env.isProdEnv() && !Boolean.TRUE.equals(request.getConfirmed())) {
             throw new BusinessException("生产环境回滚需要二次确认");
         }
@@ -279,5 +284,13 @@ public class PipelineRollbackService {
             }
         }
         return filtered;
+    }
+
+    /** 回滚目标环境要经过生产部署策略（企业版强制走上线任务时，没有生产部署权限的人不能直接回滚生产） */
+    private Env assertRollbackAllowed(BuildJob latest) {
+        Env env = PipelineJobSupport.requireExistingEnv(
+                latest.getEnvId() != null ? envMapper.selectById(latest.getEnvId()) : null, latest.getEnvId());
+        prodDeployPolicy.checkDirectDeploy(env, ProdDeployPolicy.Trigger.ROLLBACK);
+        return env;
     }
 }

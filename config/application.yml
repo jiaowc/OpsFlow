@@ -61,6 +61,9 @@ opsflow:
     # 在 allowed-origins 里填对外访问地址（逗号分隔，如 https://ops.example.com）
     csrf-origin-check: ${OPSFLOW_CSRF_ORIGIN_CHECK:true}
     allowed-origins: ${OPSFLOW_ALLOWED_ORIGINS:}
+    # 可信反向代理网段（逗号分隔的 IP 或 CIDR）：审计日志的客户端 IP 只在请求直接来自这些地址时才看 X-Forwarded-For / X-Real-IP，
+    # 否则用连接地址，防止客户端自己填转发头伪造来源。默认本机和内网网段；代理是公网地址时把它加进来；设为空串表示不信任任何代理
+    trusted-proxies: ${OPSFLOW_TRUSTED_PROXIES:127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
   webhook:
     secret: ${OPSFLOW_WEBHOOK_SECRET:}
   # 保留策略：每天定时清理；天数 ≤ 0 表示不清理该项。有 system:config 权限的用户可调用 POST /api/system/retention?dryRun=true 预览

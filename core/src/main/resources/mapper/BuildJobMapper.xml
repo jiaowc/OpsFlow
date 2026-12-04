@@ -34,9 +34,13 @@
         </if>
     </sql>
 
-    <sql id="pipelineJobKeywordFilter">
+    <!--
+      关键字在分组之后判断：组内任一次构建匹配就列出这个任务，「最新构建」和锚点仍按整组取。
+      放在 WHERE 里会先过滤行，MAX/MIN(id) 只在匹配的构建里取（按旧分支、构建号、创建人搜索时行内状态和推送开关都不对）。
+    -->
+    <sql id="pipelineJobKeywordHaving">
         <if test="keyword != null and keyword != ''">
-            AND (
+            HAVING MAX(CASE WHEN (
                 bj.task_name LIKE CONCAT('%', #{keyword}, '%')
                 OR bj.branch LIKE CONCAT('%', #{keyword}, '%')
                 OR bj.job_number LIKE CONCAT('%', #{keyword}, '%')
@@ -46,7 +50,7 @@
                 OR e.name LIKE CONCAT('%', #{keyword}, '%')
                 OR u.username LIKE CONCAT('%', #{keyword}, '%')
                 OR u.real_name LIKE CONCAT('%', #{keyword}, '%')
-            )
+            ) THEN 1 ELSE 0 END) = 1
         </if>
     </sql>
 
@@ -63,10 +67,10 @@
             <include refid="pipelineJobListFrom"/>
             <where>
                 <include refid="pipelineJobEnvFilter"/>
-                <include refid="pipelineJobKeywordFilter"/>
             </where>
             GROUP BY
             <include refid="pipelineJobGroupBy"/>
+            <include refid="pipelineJobKeywordHaving"/>
         ) t
     </select>
 
@@ -77,10 +81,10 @@
             <include refid="pipelineJobListFrom"/>
             <where>
                 <include refid="pipelineJobEnvFilter"/>
-                <include refid="pipelineJobKeywordFilter"/>
             </where>
             GROUP BY
             <include refid="pipelineJobGroupBy"/>
+            <include refid="pipelineJobKeywordHaving"/>
         ) g
         ORDER BY g.latest_time DESC, g.max_id DESC
         LIMIT #{offset}, #{limit}

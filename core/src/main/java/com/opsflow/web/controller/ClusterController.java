@@ -137,13 +137,13 @@ public class ClusterController {
         }
         Credential credential = credentialMapper.selectById(credentialId);
         if (credential == null) {
-            throw new IllegalArgumentException("关联的钥匙串不存在");
+            throw new IllegalArgumentException("关联的凭据不存在");
         }
         if (credential.getStatus() != null && credential.getStatus() != 1) {
-            throw new IllegalArgumentException("关联的钥匙串已禁用");
+            throw new IllegalArgumentException("关联的凭据已禁用");
         }
         if (!"kubeconfig".equals(credential.getCredentialType())) {
-            throw new IllegalArgumentException("集群只能关联类型为「K8s 集群」的钥匙串");
+            throw new IllegalArgumentException("集群只能关联类型为「K8s 集群」的凭据");
         }
     }
 

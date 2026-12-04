@@ -49,6 +49,10 @@ class BuildServiceImplJobListTest {
         ReflectionTestUtils.setField(service, "serviceMapper", serviceMapper);
         ReflectionTestUtils.setField(service, "envMapper", envMapper);
         ReflectionTestUtils.setField(service, "projectAccessService", projectAccessService);
+        // 能看全部视图：这里只验证列表内容，视图隔离见 BuildApiViewScopeTest
+        com.opsflow.service.PipelineViewService views = mock(com.opsflow.service.PipelineViewService.class);
+        when(views.canAccessAllViews()).thenReturn(true);
+        ReflectionTestUtils.setField(service, "pipelineViewService", views);
     }
 
     private static BuildJob job(long id, long serviceId, long envId) {

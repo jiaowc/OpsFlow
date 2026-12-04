@@ -61,6 +61,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 "/api/auth/user",
                 // 登录第二步：密码已验证、会话尚未绑定，校验由接口自己按 session 里的待验证状态完成
                 "/api/auth/two-factor/verify",
+                "/api/auth/two-factor/pending",
                 // 登录页加载扩展（如企业版的品牌、第三方登录按钮）用，只返回静态资源地址
                 "/api/ui/login-extensions",
                 "/api/webhook/git"));

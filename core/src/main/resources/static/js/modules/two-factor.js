@@ -114,7 +114,7 @@ function renderTfBody() {
                 <div class="totp-qr" id="tfQr" aria-hidden="true"></div>
                 <button type="button" class="tf-link" aria-expanded="${s.manualOpen ? 'true' : 'false'}" onclick="tfToggleManual()">${escapeHtml(t('twoFactor.manualEntry'))}</button>
                 <div class="tf-manual"${s.manualOpen ? '' : ' hidden'}>
-                    <div class="tf-label">${escapeHtml(t('twoFactor.secretLabel', { account: escapeHtml(s.account) }))}</div>
+                    <div class="tf-label">${escapeHtml(t('twoFactor.secretLabel', { account: s.account }))}</div>
                     <div class="tf-secret-row">
                         <code class="tf-secret" id="tfSecret">${escapeHtml(tfGroupSecret(s.secret))}</code>
                         <button type="button" class="btn-secondary btn-sm" onclick="tfCopy(tfState.secret)">${escapeHtml(t('twoFactor.copy'))}</button>

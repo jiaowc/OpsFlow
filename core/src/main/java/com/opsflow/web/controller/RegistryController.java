@@ -3,6 +3,7 @@ package com.opsflow.web.controller;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.dao.model.Component;
 import com.opsflow.integration.registry.ImageRegistryService;
+import com.opsflow.integration.registry.PartialList;
 import com.opsflow.web.security.RequiresPermission;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,6 +14,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.opsflow.integration.registry.PartialList;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+import javax.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -37,7 +44,7 @@ public class RegistryController {
     public Map<String, String> getRegistry() {
         String registry = imageRegistryService.getRegistryHost(null);
         if (registry == null || registry.trim().isEmpty()) {
-            throw new BusinessException("无法解析镜像仓库地址，请在「凭据与组件」中配置镜像仓库");
+            throw new BusinessException("无法解析镜像仓库地址，请在「凭据与集成 → 组件」中配置镜像仓库");
         }
         Map<String, String> result = new HashMap<>();
         result.put("registry", registry.trim());
@@ -114,14 +121,30 @@ public class RegistryController {
         return call(() -> imageRegistryService.listServiceVersions(serviceName, namespace), "获取服务版本失败: ");
     }
 
+    /** 列表没取全（镜像仓库翻页到上限、超时或中途失败）时带的响应头，值是原因：pages / timeout / error；响应体仍是数组 */
+    static final String TRUNCATED_HEADER = "X-OpsFlow-List-Truncated";
+
     private static <T> List<T> call(Supplier<List<T>> action, String errorPrefix) {
         try {
             List<T> result = action.get();
+            markTruncated(PartialList.reasonOf(result));
             return result == null ? new ArrayList<>() : result;
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
             throw new BusinessException(errorPrefix + e.getMessage());
+        }
+    }
+
+    private static void markTruncated(String reason) {
+        if (reason == null) {
+            return;
+        }
+        RequestAttributes attrs = RequestContextHolder.getRequestAttributes();
+        HttpServletResponse response = attrs instanceof ServletRequestAttributes
+                ? ((ServletRequestAttributes) attrs).getResponse() : null;
+        if (response != null) {
+            response.setHeader(TRUNCATED_HEADER, reason);
         }
     }
 }

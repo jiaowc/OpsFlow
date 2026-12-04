@@ -79,7 +79,7 @@ function renderInstancePodRow(pod) {
                 ${pod.restarts > 0 ? `<span class="instance-warn">${pod.restarts}</span>` : '0'}
             </td>
             <td class="instance-muted">${escapeHtml(pod.node || '-')}<br>${escapeHtml(pod.podIp || '-')}</td>
-            <td class="instance-muted">${escapeHtml(formatInstanceTime(pod.startTime))}</td>
+            <td class="instance-muted">${escapeHtml(formatDateTime(pod.startTime))}</td>
             <td class="instance-actions">
                 ${containerSelect}
                 <button type="button" class="btn-secondary" onclick="showPodLogs(${podArg}, false)">${t('instances.logs')}</button>
@@ -89,11 +89,6 @@ function renderInstancePodRow(pod) {
         </tr>`;
 }
 
-function formatInstanceTime(value) {
-    if (!value) return '-';
-    const d = new Date(value);
-    return isNaN(d.getTime()) ? value : d.toLocaleString(getDateLocale(), { hour12: false });
-}
 
 function openInstancePanel(title) {
     const panel = document.getElementById('instancePanel');
@@ -134,7 +129,7 @@ async function showPodEvents(pod) {
                 <thead><tr><th>${t('instances.col.time')}</th><th>${t('common.type')}</th><th>${t('instances.col.reason')}</th><th>${t('instances.col.count')}</th><th class="col-wrap">${t('instances.col.message')}</th></tr></thead>
                 <tbody>${events.map(e => `
                     <tr>
-                        <td class="instance-muted">${escapeHtml(formatInstanceTime(e.time))}</td>
+                        <td class="instance-muted">${escapeHtml(formatDateTime(e.time))}</td>
                         <td><span class="${e.type === 'Warning' ? 'instance-warn' : 'instance-muted'}">${escapeHtml(e.type)}</span></td>
                         <td>${escapeHtml(e.reason)}</td>
                         <td>${e.count}</td>

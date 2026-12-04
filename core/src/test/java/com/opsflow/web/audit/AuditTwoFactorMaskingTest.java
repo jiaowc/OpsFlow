@@ -30,6 +30,7 @@ class AuditTwoFactorMaskingTest {
     AuditTwoFactorMaskingTest() {
         ReflectionTestUtils.setField(interceptor, "auditLogService", service);
         ReflectionTestUtils.setField(interceptor, "objectMapper", new ObjectMapper());
+        ReflectionTestUtils.setField(interceptor, "clientIpResolver", new com.opsflow.web.security.ClientIpResolver());
     }
 
     @Test

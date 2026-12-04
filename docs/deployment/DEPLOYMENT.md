@@ -229,7 +229,7 @@ SPRING_PROFILES_ACTIVE=prod ./scripts/deploy/restart.sh
 - [ ] **修改 admin 密码**：首次登录时系统会强制修改。之后给每个人建自己的账号，按角色分配权限，不要共用 admin。
 - [ ] **修改默认数据库密码**：Compose 方式改 `.env` 里的 `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`。改密码要在**第一次启动前**完成：MySQL 容器只在数据卷为空时按这两个值建账号，之后再改 `.env` 不会改库里的密码。
 - [ ] **不对外暴露 MySQL 端口**：Compose 默认把 MySQL 映射到宿主机 `3306`。不需要从宿主机外连库时，删掉 `docker-compose.yml` 里 `mysql` 的 `ports`，或用防火墙挡住。
-- [ ] **凭据主密钥和数据库一起备份**：钥匙串、组件认证信息、节点 SSH 密码和私钥、两步验证密钥都用主密钥加密存库。主密钥（`OPSFLOW_SECRET_KEY` 或 `./data/secret.key`）丢失或被换掉后，这些数据都无法解密，只能重新录入。多实例部署时要显式设置 `OPSFLOW_SECRET_KEY`，所有实例必须一致。主密钥不要提交到 Git。
+- [ ] **凭据主密钥和数据库一起备份**：凭据、组件认证信息、节点 SSH 密码和私钥、两步验证密钥都用主密钥加密存库。主密钥（`OPSFLOW_SECRET_KEY` 或 `./data/secret.key`）丢失或被换掉后，这些数据都无法解密，只能重新录入。多实例部署时要显式设置 `OPSFLOW_SECRET_KEY`，所有实例必须一致。主密钥不要提交到 Git。
 - [ ] **决定是否自动迁移**：默认 `OPSFLOW_DB_MIGRATE=true`，启动时自动执行数据库迁移。设为 `false` 时启动不改库，有未执行的迁移就拒绝启动，每次升级前要先手动执行：
 
   ```bash
@@ -273,6 +273,14 @@ server {
 ```
 
 写接口会校验请求的 `Origin` / `Referer` 是否和当前站点一致（防 CSRF）。反向代理改写了 `Host`、又没有传 `X-Forwarded-Host` 时，写操作会被拒绝。这时把对外地址填到 `OPSFLOW_ALLOWED_ORIGINS`（逗号分隔，如 `https://ops.example.com`）。
+
+**审计日志里的客户端 IP**：只有请求直接来自「可信代理」时，才按 `X-Forwarded-For` / `X-Real-IP` 记录真实来源；否则记录连接地址，客户端自己填的转发头不起作用。可信代理由 `OPSFLOW_TRUSTED_PROXIES` 配置（逗号分隔的 IP 或 CIDR）：
+
+- 默认 `127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7`，即本机和内网网段。Nginx 和 OpsFlow 在同一台机器、同一个 Docker 网络或内网里时不用改。
+- 代理是公网地址（例如云负载均衡从公网回源）时，把代理的网段加进来，否则审计 IP 都会记成代理的地址。写了这个变量就会替换默认值，需要的内网网段要一起写上。
+- 设成空串（`OPSFLOW_TRUSTED_PROXIES=`）表示不信任任何代理，只记录连接地址；设成 `0.0.0.0/0,::/0` 表示信任所有地址（等同 1.1.11 及以前的行为，不推荐）。
+- 多层代理时，`X-Forwarded-For` 从右往左跳过可信地址，取第一个不可信的地址。
+- 用 Docker Compose 部署时，在 `opsflow` 服务的 `environment` 里加这一项（Compose 文件默认没有透传它）。
 
 上传文件的大小上限是单个 1MB、整个请求 2MB，反向代理的 `client_max_body_size` 不要小于这个值。
 

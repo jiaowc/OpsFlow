@@ -52,12 +52,20 @@
 
 document.getElementById('loginForm').addEventListener('submit', async function(e) {
     e.preventDefault();
+    // 登录请求进行中时忽略再次提交（连点「登录」、连按回车），请求结束后恢复按钮
+    const submit = this.querySelector('button[type="submit"], .btn-login');
+    if (submit && submit.disabled) {
+        return;
+    }
 
     const username = document.getElementById('username').value;
     const password = document.getElementById('password').value;
     const errorMsg = document.getElementById('errorMsg');
 
     errorMsg.textContent = '';
+    if (submit) {
+        submit.disabled = true;
+    }
 
     try {
         const response = await fetch('/api/auth/login', {
@@ -80,8 +88,36 @@ document.getElementById('loginForm').addEventListener('submit', async function(e
     } catch (error) {
         errorMsg.textContent = t('login.retry');
         console.error('Login error:', error);
+    } finally {
+        if (submit) {
+            submit.disabled = false;
+        }
     }
 });
+
+// 已登录时打开登录页（书签、浏览器后退等）：直接回到控制台，有 next 去 next。
+// 强制改密、强制绑定两步验证由控制台弹窗处理，这里不区分。
+// 单点登录回来的两步验证、单点登录报错、会话过期跳回时不检查（要留在登录页；过期时检查也必然失败）。
+// 放在下面几个读地址栏参数的函数之前：它们会把参数从地址栏去掉。
+(function redirectIfSignedIn() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('two_factor') || params.has('sso_error') || params.get('reason') === 'expired') {
+        return;
+    }
+    fetch('/api/auth/user')
+        .then(function(response) { return response.ok ? response.json() : null; })
+        .then(function(user) {
+            if (user && user.authenticated === true) {
+                replaceLocation(loginRedirectTarget());
+            }
+        })
+        .catch(function() { /* 接口不通就留在登录页 */ });
+})();
+
+/** 换掉当前地址（不留在浏览器历史里，后退不会再回到登录页） */
+function replaceLocation(url) {
+    window.location.replace(url);
+}
 
 (function showSsoErrorFromQuery() {
     const params = new URLSearchParams(window.location.search);
@@ -96,6 +132,43 @@ document.getElementById('loginForm').addEventListener('submit', async function(e
     const url = new URL(window.location.href);
     url.searchParams.delete('sso_error');
     window.history.replaceState({}, '', url.pathname + (url.search || '') + url.hash);
+})();
+
+// 控制台里会话过期（接口返回 401）跳回来时带 reason=expired：提示一次，地址栏去掉 reason，next 保留
+(function showSessionExpiredFromQuery() {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('reason') !== 'expired') {
+        return;
+    }
+    const errorMsg = document.getElementById('errorMsg');
+    if (errorMsg) {
+        errorMsg.textContent = t('login.sessionExpired');
+    }
+    url.searchParams.delete('reason');
+    window.history.replaceState({}, '', url.pathname + (url.search || '') + url.hash);
+})();
+
+// 单点登录确认身份后，账号还要动态码时服务端跳回 /index.html?two_factor=1：取待验证的用户名，直接显示第二步
+(function resumeTwoFactorFromQuery() {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('two_factor') !== '1') {
+        return;
+    }
+    url.searchParams.delete('two_factor');
+    window.history.replaceState({}, '', url.pathname + (url.search || '') + url.hash);
+    fetch('/api/auth/two-factor/pending')
+        .then(function(response) { return response.json(); })
+        .then(function(data) {
+            if (data && data.success && data.username) {
+                showTwoFactorStep(data.username);
+                return;
+            }
+            document.getElementById('errorMsg').textContent = t('twoFactor.err.pendingExpired');
+        })
+        .catch(function(error) {
+            document.getElementById('errorMsg').textContent = t('login.retry');
+            console.error('Two-factor pending error:', error);
+        });
 })();
 
 /** 登录后回到哪里：next 参数只接受站内相对路径（以单个 / 开头），否则去首页 */

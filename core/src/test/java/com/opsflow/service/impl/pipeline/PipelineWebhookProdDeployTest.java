@@ -48,6 +48,7 @@ class PipelineWebhookProdDeployTest {
     private PipelineWebhookTriggerService service;
     private PipelineWebhookTriggerMapper triggerMapper;
     private PipelineRebuildService rebuildService;
+    private PipelineJobSupport support;
     private BuildJob prodJob;
 
     @BeforeAll
@@ -63,7 +64,7 @@ class PipelineWebhookProdDeployTest {
         BuildJobMapper buildJobMapper = mock(BuildJobMapper.class);
         EnvMapper envMapper = mock(EnvMapper.class);
         ServiceMapper serviceMapper = mock(ServiceMapper.class);
-        PipelineJobSupport support = mock(PipelineJobSupport.class);
+        support = mock(PipelineJobSupport.class);
 
         prodJob = new BuildJob();
         prodJob.setId(7L);
@@ -133,4 +134,21 @@ class PipelineWebhookProdDeployTest {
         assertEquals(0, ((List<Object>) result.get("skipped")).size());
     }
 
+    /**
+     * 两个任务被编辑合并后，较晚那个锚点上的开关成了孤儿（页面看不到、关不掉），推送不能再按它触发。
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void orphanTriggerWhoseRowIsNoLongerTheGroupAnchorIsIgnored() {
+        BuildJob realAnchor = new BuildJob();
+        realAnchor.setId(3L);
+        when(support.resolveAnchorJob(prodJob)).thenReturn(realAnchor);
+        when(rebuildService.rebuildForWebhook(eq(7L), anyString())).thenReturn(new BuildResponse());
+
+        Map<String, Object> result = push();
+
+        verify(rebuildService, never()).rebuildForWebhook(any(), anyString());
+        assertEquals(0, ((List<Object>) result.get("triggered")).size());
+        assertEquals(0, ((List<Object>) result.get("skipped")).size());
+    }
 }

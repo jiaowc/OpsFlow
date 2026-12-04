@@ -305,6 +305,7 @@ public class PipelineJobQueryService {
         boolean groupRunning = support.isGroupRunning(anchor);
         dto.setBuilding(groupRunning);
         dto.setManagedJob(managedJob);
+        dto.setSuperseded(latestBuild.getSupersededAt() != null);
         dto.setEditable(!groupRunning && !managedJob);
         dto.setDeletable(!groupRunning);
         dto.setWebhookEnabled(!managedJob && webhookService.isWebhookEnabled(anchor.getId()));

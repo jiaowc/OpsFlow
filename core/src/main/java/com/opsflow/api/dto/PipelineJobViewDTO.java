@@ -113,6 +113,11 @@ public class PipelineJobViewDTO {
     private String blockedReason;
 
     /**
+     * 已作废：上线任务解锁前建出的 CD 模块，保留用于查看记录，不再参与发布，也不能重试
+     */
+    private Boolean superseded;
+
+    /**
      * 是否可回滚（非运行中，且存在可回滚的历史成功镜像）
      */
     private Boolean rollbackable;

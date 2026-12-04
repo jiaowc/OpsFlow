@@ -36,7 +36,7 @@ mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS opsflow DEFAULT CHARACTER SET
 mysql -u root -p opsflow < scripts/database/sample/sample-data.sql
 ```
 
-示例数据里的节点密码和钥匙串配置是空的，编辑这些记录时要先补上才能保存。详见 [scripts/database/README.md](../scripts/database/README.md)。
+示例数据里的节点密码和凭据配置是空的，编辑这些记录时要先补上才能保存。详见 [scripts/database/README.md](../scripts/database/README.md)。
 
 ### 配置
 
@@ -141,8 +141,8 @@ node scripts/dev/check-global-names.js
 
 | 脚本 | 检查什么 |
 |---|---|
-| `check-i18n.js` | 中英文文案的 key 一一对应；列出各文件剩余的硬编码中文行数（`-v` 打印具体行，`--strict <文件>` 要求指定文件不能有硬编码中文） |
-| `check-html-escape.js` | 拼进 HTML 的表达式是否都转义了：模板字面量里的 `${...}`、和 HTML 字符串用 `+` 拼接的表达式。`escapeHtml(...)`、`encodeURIComponent(...)`、数值、字面量等视为安全 |
+| `check-i18n.js` | 中英文文案的 key 一一对应；列出各文件剩余的硬编码中文行数（`-v` 打印具体行，`--strict <文件>` 要求指定文件不能有硬编码中文）；中文文案按 `scripts/dev/copy-rules.json` 检查术语和标点（禁用词如「商业版」「钥匙串」「模板」「Job」，中文后用全角冒号，中英文之间加空格），确需例外的 key 写进该文件的 `allow` 并注明原因 |
+| `check-html-escape.js` | 拼进 HTML 的表达式是否都转义了：模板字面量里的 `${...}`、和 HTML 字符串用 `+` 拼接的表达式。`escapeHtml(...)`、`encodeURIComponent(...)`、数值、字面量等视为安全。另外两条：`showModal`、`openInstancePanel` 这类约定由调用方转义的接口，参数不含标签也按 HTML 检查（接口登记在脚本的 `HTML_SINK_CALLS`）；内联事件属性（`onclick="..."` 等）里的参数要写成 `${escapeHtml(JSON.stringify(x))}`，`'${escapeHtml(x)}'` 挡不住引号跳出 JS 字符串，引号里只允许数字类属性 |
 | `check-routes.js` | 以 `js/routes.js` 为准，核对路由表本身、`dashboard.html` 的菜单和区块、标题文案、loader 函数、`DashboardController` 的转发路径 |
 | `check-required-mark.js` | 必填项的标签带 `${REQUIRED_MARK}`，输入框带 `required`（或 `aria-required="true"`），星号、`required` 和提交时的校验一致 |
 | `check-global-names.js` | 不同脚本的顶层 `function` / `let` / `const` / `var` / `class` 不能同名。页面脚本共用一个全局作用域，同名函数会被后加载的悄悄覆盖（企业版扩展脚本和核心脚本之间尤其要注意），同名的 `let` / `const` 会让后加载的脚本报错 |
@@ -153,6 +153,12 @@ node scripts/dev/check-global-names.js
 
 - 界面文字都放到 `js/i18n/` 的中英文文案里，不要在页面里写死中文。
 - 拼进 HTML 的变量用 `escapeHtml(...)` 转义；确实已经是安全 HTML 的变量，变量名以 `Html` 结尾。
+- 弹窗底部的「确定」已经防重复提交；其他会发写请求的按钮（行操作、弹窗正文里自己画的按钮、页面上的保存 / 测试按钮）用 `utils.js` 的 `runExclusive(key, fn, button)` 包起来，key 带业务前缀和 id（如 `'deploy-task:' + id`），同一 key 进行中时再点直接忽略。
+- 编辑表单的下拉框，当前值可能已停用或已不存在（不在选项列表里）时，用 `utils.js` 的 `keepSelectValue(select, value, text, state)`（拼 HTML 时用 `keptOptionHtml`）补上原值并选中，文案用 `common.optionDisabled` / `common.optionMissing`；不要让浏览器默认选中第一项或空项，否则保存时会悄悄换掉。
+- 弹窗先显示、内容（步骤、模块行等）随后异步加进来时，把加载过程包进 `utils.js` 的 `withFilling(el, fn)`，保存（onConfirm）开头用 `isFilling(form)` 检查，还在加载就提示 `common.stillLoading` 并返回；不要只靠禁用「确定」按钮，表单里按回车也会提交。
+- 接口返回 401（会话过期）由 `core.js` 统一跳登录页，页面里不用单独处理。列表接口失败时用 `utils.js` 的 `renderListLoadFailed(tbody, 列数, 原因)` 显示「加载失败：原因」（原因取 `await handleApiError(response)` 或 `error.message`），不要落到「暂无数据」；「暂无数据」「加载中」这类整行提示用 `renderTableMessage(tbody, 列数, 文字)`。
+- 表单校验不通过时，用 `utils.js` 的 `markFieldInvalid(控件, 原因)` 把出错字段标红（红框 + 字段下方原因，并聚焦），用户改了这一项自动去掉；重新校验前先 `clearFieldInvalid(表单)`。列表分页用 `renderPaginationBar(页码, 总页数, 总条数, '翻页函数名', 附加 HTML)` 和 `renderPageSizeSelect(当前条数, '改条数函数名', 可选条数)`，不要在模块里另写一套。
+- 页面里的配置表单写在 `<form>` 里（不用 `<form>` 的配置区加 `data-dirty-scope` 属性），用户改过还没保存时切换语言不会重新加载覆盖输入；判断有没有改动用 `core.js` 的 `isRootDirty(容器)`，以当前值为基线清掉改动标记用 `resetRootDirty(容器)`（弹窗的 Esc 未保存确认用的是同一套）。
 - 必填项的标签写成 `<label>文字${REQUIRED_MARK}</label>`；后端也要按同样的规则校验（`RequiredFields`），空值返回 400「X不能为空」。
 - 颜色用 `css/` 里已有的变量，不要写死色值。
 

@@ -54,7 +54,7 @@ async function loadInboxMessages() {
         }
         list.innerHTML = messages.map(m => {
             const unread = m.readFlag === 0 || m.readFlag === '0';
-            const time = m.createTime ? new Date(m.createTime).toLocaleString(getDateLocale()) : '';
+            const time = m.createTime ? escapeHtml(formatDateTime(m.createTime)) : '';
             const content = escapeHtml(m.content || '').replace(/\n/g, '<br>');
             return `
                 <div class="inbox-item ${unread ? 'unread' : ''}" data-id="${m.id}" onclick="openInboxMessage(${m.id}, ${escapeHtml(JSON.stringify(m.linkPath || ''))})">
@@ -96,7 +96,10 @@ window.openInboxMessage = openInboxMessage;
 
 async function markAllInboxRead() {
     try {
-        await fetch('/api/inbox/read-all', { method: 'POST' });
+        const resp = await fetch('/api/inbox/read-all', { method: 'POST' });
+        if (!resp.ok) {
+            throw new Error(await handleApiError(resp));
+        }
         await loadInboxMessages();
         refreshInboxBadge();
     } catch (e) {

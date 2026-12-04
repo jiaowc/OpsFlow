@@ -1,10 +1,8 @@
 package com.opsflow.integration.git;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.opsflow.dao.mapper.ComponentMapper;
 import lombok.extern.slf4j.Slf4j;
 import com.opsflow.integration.credential.ComponentAuthResolver;
 import com.opsflow.integration.credential.ResolvedAuth;
@@ -53,9 +51,6 @@ public class GitRefService {
     private static final int GIT_LS_REMOTE_TIMEOUT_SEC = 12;
 
     @Autowired
-    private ComponentMapper componentMapper;
-
-    @Autowired
     private ComponentAuthResolver componentAuthResolver;
 
     @Autowired
@@ -82,6 +77,8 @@ public class GitRefService {
         }
         String type = "tag".equalsIgnoreCase(refType) ? "tag" : "branch";
         gitRepo = gitRepo.trim();
+        // 库里可能存着旧版本保存的不合规地址，使用时再校验一次
+        GitRepoUrlPolicy.assertAllowed(gitRepo);
         String cacheKey = buildCacheKey(gitRepo, type, componentId);
 
         CacheEntry cached = refCache.get(cacheKey);
@@ -231,7 +228,7 @@ public class GitRefService {
         String endpoint = "tag".equals(type) ? "tags" : "branches";
         String url = "https://api.github.com/repos/" + owner + "/" + repo + "/" + endpoint + "?per_page=100";
 
-        HttpHeaders headers = buildGitHubHeaders(componentId);
+        HttpHeaders headers = buildGitHubHeaders(gitRepo, componentId);
         HttpEntity<String> entity = new HttpEntity<>(headers);
         try {
             ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.GET, entity, String.class);
@@ -269,8 +266,12 @@ public class GitRefService {
                 cmd.add("-c");
                 cmd.add("credential.helper=store --file='" + credFile.toAbsolutePath() + "'");
             }
+            // 显式禁用 file 协议，并用 -- 隔开，仓库地址不会被当成参数
+            cmd.add("-c");
+            cmd.add("protocol.file.allow=never");
             cmd.add("ls-remote");
             cmd.add(lsFlag);
+            cmd.add("--");
             cmd.add(gitRepo);
             return runLsRemote(cmd, type);
         } finally {
@@ -299,6 +300,8 @@ public class GitRefService {
 
     private List<String> runLsRemote(List<String> cmd, String type) throws Exception {
         ProcessBuilder builder = new ProcessBuilder(cmd);
+        // 不继承 JVM 的工作目录：从源码目录运行时它是一个 git 仓库，ls-remote 会读它的配置
+        builder.directory(new java.io.File(System.getProperty("java.io.tmpdir")));
         builder.redirectErrorStream(true);
         // 禁止 git 在无凭据时尝试交互式询问用户名密码
         builder.environment().put("GIT_TERMINAL_PROMPT", "0");
@@ -339,7 +342,10 @@ public class GitRefService {
     }
 
     private GitLabContext resolveGitLabContext(String gitRepo, Long componentId) {
-        com.opsflow.dao.model.Component gitlab = resolveGitLabComponent(componentId);
+        // 只有地址与仓库一致的 GitLab 组件才参与：用它的地址调 API，并带上它的凭据
+        com.opsflow.dao.model.Component component = gitCredentialService.resolveComponentForRepo(gitRepo, componentId);
+        com.opsflow.dao.model.Component gitlab = component != null && "gitlab".equalsIgnoreCase(component.getType())
+                ? component : null;
         String apiBase = null;
         String projectPath = null;
 
@@ -347,13 +353,12 @@ public class GitRefService {
             apiBase = gitlab.getUrl().replaceAll("/+$", "");
             try {
                 URI componentUri = URI.create(apiBase);
-                String componentHost = componentUri.getHost();
                 Matcher ssh = SSH_GIT.matcher(gitRepo);
-                if (ssh.find() && componentHost != null && componentHost.equalsIgnoreCase(ssh.group(1))) {
+                if (ssh.find()) {
                     projectPath = ssh.group(2);
                 }
                 Matcher https = GITLAB_HTTPS.matcher(gitRepo);
-                if (projectPath == null && https.find() && sameAuthority(componentUri, https.group(1))) {
+                if (projectPath == null && https.find()) {
                     projectPath = stripContextPath(componentUri.getPath(), https.group(2));
                 }
             } catch (Exception e) {
@@ -362,13 +367,15 @@ public class GitRefService {
         }
 
         if (projectPath == null) {
+            // 没有地址一致的组件：按仓库自己的主机调 API，不带任何组件凭据（公开仓库照样能列出）
+            gitlab = null;
             Matcher ssh = SSH_GIT.matcher(gitRepo);
             if (ssh.find()) {
                 apiBase = "https://" + ssh.group(1);
                 projectPath = ssh.group(2);
             } else {
                 Matcher https = GITLAB_HTTPS.matcher(gitRepo);
-                if (https.find() && !https.group(1).equalsIgnoreCase("github.com")) {
+                if (https.find() && !https.group(1).equalsIgnoreCase(GitRepoHosts.GITHUB_HOST)) {
                     // 沿用仓库地址自身的协议，自建 GitLab 常见 http
                     String scheme = gitRepo.regionMatches(true, 0, "http://", 0, 7) ? "http://" : "https://";
                     apiBase = scheme + https.group(1);
@@ -387,51 +394,14 @@ public class GitRefService {
         return ctx;
     }
 
-    /**
-     * 组件地址与仓库地址的 host[:port] 是否指向同一处；仓库地址可能带 user@ 前缀，
-     * 未写端口时按各自协议的默认端口比较。
-     */
+    /** 见 {@link GitRepoHosts#sameAuthority} */
     static boolean sameAuthority(URI componentUri, String repoAuthority) {
-        if (componentUri == null || componentUri.getHost() == null || repoAuthority == null) {
-            return false;
-        }
-        String authority = repoAuthority.substring(repoAuthority.lastIndexOf('@') + 1);
-        String repoHost = authority;
-        int repoPort = -1;
-        int colon = authority.lastIndexOf(':');
-        if (colon > 0 && authority.indexOf(']') < colon) {
-            try {
-                repoPort = Integer.parseInt(authority.substring(colon + 1));
-                repoHost = authority.substring(0, colon);
-            } catch (NumberFormatException ignored) {
-                // 不是端口，按整体当主机名
-            }
-        }
-        if (!componentUri.getHost().equalsIgnoreCase(repoHost)) {
-            return false;
-        }
-        int componentPort = componentUri.getPort();
-        if (componentPort == repoPort) {
-            return true;
-        }
-        int defaultPort = "http".equalsIgnoreCase(componentUri.getScheme()) ? 80 : 443;
-        // 一边省略端口时，只有另一边是默认端口（80/443）才算同一地址
-        if (componentPort == -1) {
-            return repoPort == 80 || repoPort == 443;
-        }
-        return repoPort == -1 && componentPort == defaultPort;
+        return GitRepoHosts.sameAuthority(componentUri, repoAuthority);
     }
 
-    /** GitLab 部署在子路径（如 https://host/gitlab）时，从仓库路径里去掉这段前缀。 */
+    /** 见 {@link GitRepoHosts#stripContextPath} */
     static String stripContextPath(String contextPath, String repoPath) {
-        if (contextPath == null || repoPath == null) {
-            return repoPath;
-        }
-        String prefix = contextPath.replaceAll("^/+|/+$", "");
-        if (!prefix.isEmpty() && repoPath.startsWith(prefix + "/")) {
-            return repoPath.substring(prefix.length() + 1);
-        }
-        return repoPath;
+        return GitRepoHosts.stripContextPath(contextPath, repoPath);
     }
 
     private void populateGitLabAuth(com.opsflow.dao.model.Component gitlab, GitLabContext ctx) {
@@ -473,54 +443,15 @@ public class GitRefService {
         }
     }
 
-    private com.opsflow.dao.model.Component resolveGitLabComponent(Long componentId) {
-        if (componentId != null) {
-            com.opsflow.dao.model.Component component = componentMapper.selectById(componentId);
-            if (component != null && component.getStatus() != null && component.getStatus() == 1
-                    && "gitlab".equalsIgnoreCase(component.getType())) {
-                return component;
-            }
-        }
-        return findGitLabComponent();
-    }
-
-    private com.opsflow.dao.model.Component resolveGitHubComponent(Long componentId) {
-        if (componentId != null) {
-            com.opsflow.dao.model.Component component = componentMapper.selectById(componentId);
-            if (component != null && component.getStatus() != null && component.getStatus() == 1
-                    && "github".equalsIgnoreCase(component.getType())) {
-                return component;
-            }
-        }
-        return findGitHubComponent();
-    }
-
-    private com.opsflow.dao.model.Component findGitLabComponent() {
-        QueryWrapper<com.opsflow.dao.model.Component> wrapper = new QueryWrapper<>();
-        wrapper.eq("type", "gitlab");
-        wrapper.eq("status", 1);
-        wrapper.orderByDesc("create_time");
-        wrapper.last("LIMIT 1");
-        return componentMapper.selectOne(wrapper);
-    }
-
-    private com.opsflow.dao.model.Component findGitHubComponent() {
-        QueryWrapper<com.opsflow.dao.model.Component> wrapper = new QueryWrapper<>();
-        wrapper.eq("type", "github");
-        wrapper.eq("status", 1);
-        wrapper.orderByDesc("create_time");
-        wrapper.last("LIMIT 1");
-        return componentMapper.selectOne(wrapper);
-    }
-
-    private HttpHeaders buildGitHubHeaders(Long componentId) {
+    private HttpHeaders buildGitHubHeaders(String gitRepo, Long componentId) {
         HttpHeaders headers = new HttpHeaders();
         headers.setAccept(Collections.singletonList(MediaType.APPLICATION_JSON));
         headers.set("User-Agent", "OpsFlow");
         headers.set("Accept", "application/vnd.github+json");
 
-        com.opsflow.dao.model.Component github = resolveGitHubComponent(componentId);
-        if (github == null) {
+        // 请求固定发往 api.github.com，所以只用地址就是 github.com 的 GitHub 组件
+        com.opsflow.dao.model.Component github = gitCredentialService.resolveComponentForRepo(gitRepo, componentId);
+        if (github == null || !"github".equalsIgnoreCase(github.getType())) {
             return headers;
         }
         ResolvedAuth auth = componentAuthResolver.resolve(github);

@@ -88,7 +88,7 @@ function isPipelineRunDisabled(job) {
     if (typeof hasPermission === 'function' && !hasPermission('pipeline:run')) {
         return true;
     }
-    if (!job.managedJob && job.operable === false) {
+    if (job.operable === false) {
         return true;
     }
     if (job.building) {
@@ -105,7 +105,7 @@ function getPipelineRunButtonLabel(job) {
         return t('common.noPermission');
     }
     if (job.building) {
-        return 'Running...';
+        return t('pipeline.run.running');
     }
     if (job.managedJob) {
         if (canRetryCdPipelineJob(job)) {
@@ -119,14 +119,14 @@ function getPipelineRunButtonLabel(job) {
         }
         return t('pipeline.run.waiting');
     }
-    return 'Run';
+    return t('pipeline.run.run');
 }
 
 function getPipelineRunButtonTitle(job) {
     if (typeof hasPermission === 'function' && !hasPermission('pipeline:run')) {
         return t('pipeline.run.noPermission');
     }
-    if (!job.managedJob && job.operable === false) {
+    if (job.operable === false) {
         return t('pipeline.msg.notOperable');
     }
     if (job.managedJob && job.blockedReason && !canRetryCdPipelineJob(job)) {
@@ -194,7 +194,7 @@ function renderPipelineGitRefCell(job) {
     `;
     }
     const gitType = normalizePipelineGitType(job.gitType);
-    const editable = canPipeline('pipeline:edit') && job.editable !== false && !job.building && job.operable !== false;
+    const editable = pipelineRowControlState(job).refEditable;
     const disabledAttr = editable ? '' : ' disabled';
     const cellStyle = 'width:fit-content;min-width:100px;max-width:150px;';
     const selectStyle = 'width:100%;padding:3px 24px 3px 6px;font-size:12px;border:1px solid #e5e7eb;border-radius:4px;background:#fff;';
@@ -206,7 +206,7 @@ function renderPipelineGitRefCell(job) {
             data-pipeline-template-id="${escapeHtml(job.pipelineTemplateId || '')}"
             data-task-name="${escapeHtml(job.taskName || job.serviceName || '')}"
             data-git-type="${escapeHtml(gitType)}"
-            data-editable="${editable}">
+            data-editable="${/* html-safe: 布尔值 */ editable}">
             <div style="${cellStyle}">
                 <select class="pipeline-list-git-ref" style="${selectStyle}"${disabledAttr}
                         data-current-branch="${escapeHtml(job.branch || '')}">
@@ -216,6 +216,17 @@ function renderPipelineGitRefCell(job) {
             </div>
         </td>
     `;
+}
+
+/**
+ * 一行任务的编辑、删除按钮和分支下拉是否可用；整表渲染和轮询局部刷新（patchPipelineJobsTable）共用，两边不会不一致。
+ */
+function pipelineRowControlState(job) {
+    return {
+        editDisabled: job.editable === false || job.operable === false,
+        deleteDisabled: job.deletable === false || job.operable === false,
+        refEditable: canPipeline('pipeline:edit') && job.editable !== false && !job.building && job.operable !== false
+    };
 }
 
 async function populatePipelineListGitRefSelect(refSelect, serviceId, gitType, selectedRef, editable) {
@@ -235,6 +246,10 @@ async function populatePipelineListGitRefSelect(refSelect, serviceId, gitType, s
                 const sel = ref === selected ? ' selected' : '';
                 return `<option value="${escapeHtml(ref)}"${sel}>${escapeHtml(ref)}</option>`;
             }).join('');
+            // 原分支 / Tag 已从仓库删除：保留原值并标注，单元格不显示空白
+            if (current && !refs.includes(current)) {
+                keepSelectValue(refSelect, current, t('common.optionMissing', { name: current }), 'missing');
+            }
         }
         if (selected && refSelect.value !== selected) {
             refSelect.value = selected;
@@ -246,7 +261,9 @@ async function populatePipelineListGitRefSelect(refSelect, serviceId, gitType, s
             ? `<option value="${escapeHtml(fallback)}" selected>${escapeHtml(fallback)}</option>`
             : ('<option value="">' + t('common.loadFailed') + '</option>');
     }
-    refSelect.disabled = !editable;
+    // 加载期间轮询可能已改了这一行的可编辑状态，以单元格上的最新值为准
+    const cell = refSelect.closest('.pipeline-git-ref-cell');
+    refSelect.disabled = cell ? cell.getAttribute('data-editable') !== 'true' : !editable;
 }
 
 async function initPipelineListGitRefCells(jobs) {
@@ -309,14 +326,21 @@ async function onPipelineListGitRefChange(refSelect) {
 
     refSelect.disabled = true;
     try {
-        await savePipelineJobGitRef(cell, gitType, branch);
+        const saved = await savePipelineJobGitRef(cell, gitType, branch);
+        if (!saved) {
+            // 缺少任务、服务、环境或模版信息，没有发请求：不能当成已保存
+            notify(t('pipeline.ref.updateFailed'), 'error');
+            refSelect.value = previous;
+            return;
+        }
         refSelect.setAttribute('data-current-branch', branch);
     } catch (error) {
         console.error('Update pipeline git ref error:', error);
         notify((t('pipeline.ref.updateFailed') + ': ') + error.message);
         refSelect.value = previous;
     } finally {
-        refSelect.disabled = false;
+        // 保存期间轮询可能已把这一行改为不可编辑（开始构建等），以单元格上的最新值为准
+        refSelect.disabled = cell.getAttribute('data-editable') !== 'true';
     }
 }
 
@@ -342,38 +366,6 @@ function setPipelinePageSize(size) {
     const normalized = PIPELINE_PAGE_SIZE_OPTIONS.includes(size) ? size : 10;
     localStorage.setItem(PIPELINE_PAGE_SIZE_KEY, String(normalized));
     return normalized;
-}
-
-function renderPageSizeSelect(currentSize, onChangeFnName) {
-    return `
-        <label style="font-size:13px;color:#6b7280;display:inline-flex;align-items:center;gap:6px;">
-            ${t('pipeline.pager.perPageBefore')}
-            <select onchange="${/* html-safe: 代码里写死的函数名 */ onChangeFnName}(parseInt(this.value, 10))" style="padding:4px 8px;">
-                ${PIPELINE_PAGE_SIZE_OPTIONS.map(n => `
-                    <option value="${n}" ${n === currentSize ? 'selected' : ''}>${n}</option>
-                `).join('')}
-            </select>
-            ${t('pipeline.pager.perPageAfter')}
-        </label>
-    `;
-}
-
-function renderPaginationBar(page, totalPages, total, onPageFnName) {
-    const safeTotalPages = Math.max(totalPages || 0, 1);
-    const safePage = Math.min(Math.max(page || 1, 1), safeTotalPages);
-    return `
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;flex-wrap:wrap;gap:8px;">
-            <span style="font-size:13px;color:#6b7280;">${t('pipeline.pager.summary', { total: Number(total) || 0, page: safePage, pages: safeTotalPages })}</span>
-            <div style="display:flex;gap:8px;">
-                <button class="btn-secondary" style="padding:4px 12px;font-size:12px;"
-                    ${safePage <= 1 ? 'disabled' : ''}
-                    onclick="${/* html-safe: 代码里写死的函数名 */ onPageFnName}(${safePage - 1})">${t('pipeline.pager.prev')}</button>
-                <button class="btn-secondary" style="padding:4px 12px;font-size:12px;"
-                    ${safePage >= safeTotalPages ? 'disabled' : ''}
-                    onclick="${/* html-safe: 代码里写死的函数名 */ onPageFnName}(${safePage + 1})">${t('pipeline.pager.next')}</button>
-            </div>
-        </div>
-    `;
 }
 
 function getPipelineListPageSize() {
@@ -434,7 +426,7 @@ async function fetchPipelineJobsPage(page, pageSize) {
     }
     const response = await fetch(`/api/pipeline-run/jobs?${params.toString()}`);
     if (!response.ok) {
-        throw new Error(await response.text() || response.statusText);
+        throw new Error(await handleApiError(response));
     }
     return response.json();
 }
@@ -644,7 +636,7 @@ async function reorderPipelineViews(sourceId, targetId) {
             body: JSON.stringify(next.map(v => v.id))
         });
         if (!response.ok) {
-            throw new Error(await response.text() || response.statusText);
+            throw new Error(await handleApiError(response));
         }
         renderPipelineViewTabs();
     } catch (error) {
@@ -804,7 +796,7 @@ async function showCreatePipelineViewModal() {
                 body: JSON.stringify({ name, envId: parseInt(envId, 10), description, status: 1, roleIds })
             });
             if (!response.ok) {
-                throw new Error(await response.text() || t('common.createFailed'));
+                throw new Error(await handleApiError(response));
             }
             const created = await response.json();
             window.closeModal();
@@ -835,7 +827,7 @@ async function showEditPipelineViewModal(viewId) {
             loadRolesForPipelineView()
         ]);
         if (!viewResp.ok) {
-            throw new Error(await viewResp.text() || t('common.loadFailed'));
+            throw new Error(await handleApiError(viewResp));
         }
         const view = await viewResp.json();
         const content = `
@@ -877,7 +869,7 @@ async function showEditPipelineViewModal(viewId) {
                     body: JSON.stringify({ name, envId: parseInt(envId, 10), description, status: 1, roleIds })
                 });
                 if (!response.ok) {
-                    throw new Error(await response.text() || t('common.updatedFailed'));
+                    throw new Error(await handleApiError(response));
                 }
                 window.closeModal();
                 await loadPipelineViews(true);
@@ -904,7 +896,7 @@ async function deletePipelineView(viewId) {
     try {
         const response = await fetch(`/api/pipeline-view/${viewId}`, { method: 'DELETE' });
         if (!response.ok) {
-            throw new Error(await response.text() || t('common.deleteFailed'));
+            throw new Error(await handleApiError(response));
         }
         if (String(currentPipelineViewId) === String(viewId)) {
             currentPipelineViewId = null;
@@ -918,7 +910,7 @@ async function deletePipelineView(viewId) {
             await renderPipelineListPage();
         }
     } catch (e) {
-        notify((t('common.deleteFailed') + ': ') + e.message);
+        notify((t('common.deleteFailed') + ': ') + e.message, 'error');
     }
 }
 window.deletePipelineView = deletePipelineView;
@@ -1003,10 +995,27 @@ function takePipelineDeepLinkJobId() {
     return jobId > 0 ? jobId : null;
 }
 
+/**
+ * 统计页等在同一页面里跳到指定视图：通过 window.opsflowPendingPipelineViewId 传入，视图列表加载完后取用一次。
+ * 不用固定延时，视图列表加载慢时也能选中；视图不存在或没有权限时忽略，按上次选择显示。
+ */
+function takePendingPipelineView() {
+    const viewId = window.opsflowPendingPipelineViewId;
+    window.opsflowPendingPipelineViewId = null;
+    if (viewId == null || viewId === '') return;
+    const view = pipelineViewCache.find(v => String(v.id) === String(viewId));
+    if (!view) return;
+    currentPipelineViewId = view.id;
+    currentPipelineViewEnvId = view.envId;
+    localStorage.setItem(PIPELINE_VIEW_STORAGE_KEY, String(view.id));
+    pipelineListPage = 1;
+}
+
 async function loadPipelineJobsView() {
     const deepLinkJobId = takePipelineDeepLinkJobId();
     if (deepLinkJobId) {
         await loadPipelineViews(true);
+        takePendingPipelineView();
         await showPipelineDetail(deepLinkJobId, { focusBuild: true });
         return;
     }
@@ -1017,6 +1026,7 @@ async function loadPipelineJobsView() {
     setPipelineSectionMode('list');
     await loadPipelineViews(true);
     restoreSelectedPipelineView();
+    takePendingPipelineView();
     renderPipelineViewTabs();
     await renderPipelineListPage();
 }
@@ -1137,7 +1147,7 @@ function renderPipelineListFooter(pageData) {
     const totalPages = pageData?.totalPages || 1;
     return `
         <div class="pipeline-list-footer">
-            ${renderPageSizeSelect(getPipelineListPageSize(), 'window.changePipelineListPageSize')}
+            ${renderPageSizeSelect(getPipelineListPageSize(), 'window.changePipelineListPageSize', PIPELINE_PAGE_SIZE_OPTIONS)}
             ${renderPaginationBar(page, totalPages, total, 'window.gotoPipelineListPage')}
         </div>
     `;
@@ -1175,7 +1185,7 @@ function renderPipelineJobsTable(pageData, container) {
                     <tr>
                         <th style="width:52px;">${t('pipeline.col.env')}</th>
                         <th style="width:160px;">${t('pipeline.col.service')}</th>
-                        <th style="width:120px;">tag/branch</th>
+                        <th style="width:120px;">${t('pipeline.col.ref')}</th>
                         <th class="pipeline-col-stages">${t('pipeline.col.lastBuild')}</th>
                         <th style="width:68px;">${t('pipeline.col.user')}</th>
                         <th class="pipeline-col-actions">${t('common.actions')}</th>
@@ -1199,8 +1209,8 @@ function renderPipelineJobsTable(pageData, container) {
                                     ${canPipeline('pipeline:run') ? `<button class="btn-success" onclick="window.triggerPipelineBuild(${/* html-safe: 数字 ID */ resolvePipelineRunJobId(job)}, ${job.id})" ${isPipelineRunDisabled(job) ? 'disabled' : ''} title="${escapeHtml(getPipelineRunButtonTitle(job) || (job.managedJob ? t('pipeline.run.retryManaged') : ''))}">${escapeHtml(getPipelineRunButtonLabel(job))}</button>` : ''}
                                     ${hasRollbackPermissionFor(job) ? `<button class="btn-secondary btn-rollback" onclick="window.showPipelineRollbackModal(${/* html-safe: 数字 ID */ resolvePipelineRunJobId(job)}, ${job.id})" ${canRollbackPipelineJob(job) ? '' : 'disabled'} title="${escapeHtml(getPipelineRollbackButtonTitle(job))}">${t('pipeline.rollback.button')}</button>` : ''}
                                     <button class="btn-secondary" onclick='window.showServiceInstances(${job.id}, ${escapeHtml(JSON.stringify(`${job.taskName || job.serviceName || ""} · ${job.envName || ""}`))})' title="${t('pipeline.instances.hint')}">${t('pipeline.instances.button')}</button>
-                                    ${canPipeline('pipeline:edit') ? `<button class="btn-edit" onclick="window.showEditPipelineTaskModal(${job.id})" ${job.editable === false || job.operable === false ? "disabled" : ""} title="${job.operable === false ? t('pipeline.msg.notOperable') : ""}">${t('common.edit')}</button>` : ''}
-                                    ${canPipeline('pipeline:delete') ? `<button class="btn-danger" onclick="window.deletePipelineTask(${job.managedJob ? (job.latestBuildId || job.id) : job.id})" ${job.deletable === false || job.operable === false ? "disabled" : ""} title="${job.operable === false ? t('pipeline.msg.notOperable') : (job.managedJob ? t('pipeline.delete.deployTaskHint') : "")}">${t('common.delete')}</button>` : ''}
+                                    ${canPipeline('pipeline:edit') ? `<button class="btn-edit" onclick="window.showEditPipelineTaskModal(${job.id})" ${pipelineRowControlState(job).editDisabled ? "disabled" : ""} title="${job.operable === false ? t('pipeline.msg.notOperable') : ""}">${t('common.edit')}</button>` : ''}
+                                    ${canPipeline('pipeline:delete') ? `<button class="btn-danger" onclick="window.deletePipelineTask(${job.managedJob ? (job.latestBuildId || job.id) : job.id})" ${pipelineRowControlState(job).deleteDisabled ? "disabled" : ""} title="${job.operable === false ? t('pipeline.msg.notOperable') : (job.managedJob ? t('pipeline.delete.deployTaskHint') : "")}">${t('common.delete')}</button>` : ''}
                                 </div>
                             </td>
                         </tr>
@@ -1214,6 +1224,7 @@ function renderPipelineJobsTable(pageData, container) {
 
     bindPipelineJobsViewDelegation();
     bindPipelineListGitRefDelegation();
+    bindOverflowHints(container);
     initPipelineListGitRefCells(jobs);
 
     if (jobs.some(j => j.building)) {
@@ -1251,6 +1262,7 @@ function patchPipelineJobsTable(pageData, container) {
         const stagesTd = tr.querySelector('.pipeline-col-stages');
         if (stagesTd) {
             stagesTd.innerHTML = renderMiniStagesForJob(job);
+            bindOverflowHints(stagesTd);
         }
         const runBtn = tr.querySelector('.btn-success');
         if (runBtn) {
@@ -1266,6 +1278,19 @@ function patchPipelineJobsTable(pageData, container) {
         const rollbackBtn = tr.querySelector('.btn-rollback');
         if (rollbackBtn) {
             rollbackBtn.disabled = !canRollbackPipelineJob(job);
+        }
+        const state = pipelineRowControlState(job);
+        const editBtn = tr.querySelector('.btn-edit');
+        if (editBtn) editBtn.disabled = state.editDisabled;
+        const deleteBtn = tr.querySelector('.btn-danger');
+        if (deleteBtn) deleteBtn.disabled = state.deleteDisabled;
+        const refCell = tr.querySelector('.pipeline-git-ref-cell[data-editable]');
+        const nextEditable = String(state.refEditable);
+        // 只在可编辑状态变化时改下拉，不打断正在加载分支或保存中的下拉
+        if (refCell && refCell.getAttribute('data-editable') !== nextEditable) {
+            refCell.setAttribute('data-editable', nextEditable);
+            const refSelect = refCell.querySelector('.pipeline-list-git-ref');
+            if (refSelect) refSelect.disabled = !state.refEditable;
         }
     });
 }
@@ -1382,7 +1407,7 @@ async function fetchPipelineStageView(jobId, page, pageSize, focusJobId) {
     const focus = focusJobId ? `&focus=${encodeURIComponent(focusJobId)}` : '';
     const response = await fetch(`/api/pipeline-run/${jobId}/stage-view?page=${page}&pageSize=${pageSize}${focus}`);
     if (!response.ok) {
-        throw new Error(await response.text() || response.statusText);
+        throw new Error(await handleApiError(response));
     }
     return response.json();
 }
@@ -1476,7 +1501,7 @@ function renderPipelineStageViewHtml(view) {
             <div class="pipeline-build-history">
                 <div class="pipeline-build-history-header">
                     <h4>${t('pipeline.build.history')}</h4>
-                    ${renderPageSizeSelect(pageSize, 'window.changePipelineStageViewPageSize')}
+                    ${renderPageSizeSelect(pageSize, 'window.changePipelineStageViewPageSize', PIPELINE_PAGE_SIZE_OPTIONS)}
                 </div>
                 <div class="pipeline-build-list">
                     ${buildsHtml}
@@ -1544,7 +1569,7 @@ async function showPipelineStageLog(jobId, stageId, stageName) {
         finalReloadDone: false
     };
     window.showModal(
-        `${t('pipeline.stage.logTitle')} - ${stageName || t('pipeline.stage.fallback')}`,
+        `${t('pipeline.stage.logTitle')} - ${escapeHtml(stageName || t('pipeline.stage.fallback'))}`,
         `<div id="pipelineStageLogMeta" style="padding:8px 16px 0;font-size:12px;color:#6b7280;">${t('common.loading')}</div>
          <div id="pipelineStageLogBox" style="padding:12px 16px 20px;color:var(--text-4);">${t('common.loading')}</div>`,
         null
@@ -1576,7 +1601,7 @@ async function refreshPipelineStageLog(forceScroll) {
                 `/api/pipeline-run/${ctx.jobId}/stage/${encodeURIComponent(ctx.stageId)}/log?offset=${ctx.offset || 0}`
             );
             if (!response.ok) {
-                throw new Error(await response.text() || response.statusText);
+                throw new Error(await handleApiError(response));
             }
             const data = await response.json();
             running = !!data.running;
@@ -1607,8 +1632,8 @@ async function refreshPipelineStageLog(forceScroll) {
             if (meta) {
                 const sizeText = typeof data.size === 'number' ? ` · ${data.size} bytes` : '';
                 meta.innerHTML = running
-                    ? `<span style="color:#2563eb;">● ${t('pipeline.stage.running')}</span> · ${t('common.status')} ${escapeHtml(status)}${sizeText} · ${t('pipeline.stage.incremental')}`
-                    : `<span>${t('common.status')} ${escapeHtml(status)}</span>${sizeText}`;
+                    ? `<span style="color:#2563eb;">● ${t('pipeline.stage.running')}</span> · ${t('common.status')} ${escapeHtml(formatBuildStatus(status))}${sizeText} · ${t('pipeline.stage.incremental')}`
+                    : `<span>${t('common.status')} ${escapeHtml(formatBuildStatus(status))}</span>${sizeText}`;
             }
 
             // 执行中：本轮先展示，等下次轮询再拉新增量
@@ -1743,6 +1768,21 @@ async function showEditPipelineTaskModal(jobId) {
 }
 window.showEditPipelineTaskModal = showEditPipelineTaskModal;
 
+// 编辑任务时原模版不在可选列表里（已停用、是 cd 类型或已不存在）：保留原值并标注，照原值提交，由后端决定能不能保存
+function keptPipelineTemplateOptionHtml(templateId, allPipelines, enabledPipelines) {
+    if (templateId == null || templateId === '' || enabledPipelines.some(p => String(p.id) === String(templateId))) {
+        return '';
+    }
+    const pipeline = (allPipelines || []).find(p => String(p.id) === String(templateId));
+    if (!pipeline) {
+        return keptOptionHtml(templateId, t('common.optionMissing', { name: '#' + templateId }), 'missing');
+    }
+    if (pipeline.status === 1 || pipeline.status == null) {
+        return keptOptionHtml(templateId, pipeline.name, 'kept');
+    }
+    return keptOptionHtml(templateId, t('common.optionDisabled', { name: pipeline.name }), 'disabled');
+}
+
 async function openPipelineTaskModal(jobId) {
     if (typeof window.showModal !== 'function') {
         notify(t('pipeline.msg.modalNotLoadedRefresh'));
@@ -1754,7 +1794,7 @@ async function openPipelineTaskModal(jobId) {
         try {
             const jobResp = await fetch(`/api/pipeline-run/${jobId}`);
             if (!jobResp.ok) {
-                throw new Error(await jobResp.text() || t('pipeline.msg.jobLoadFailed'));
+                throw new Error(await handleApiError(jobResp));
             }
             editingJob = await jobResp.json();
             if (editingJob.editable === false || editingJob.building) {
@@ -1853,10 +1893,11 @@ async function openPipelineTaskModal(jobId) {
                             ${escapeHtml(p.name)}${p.description ? ' - ' + escapeHtml(p.description) : ''}
                         </option>
                     `).join('')}
+                    ${/* html-safe: keptOptionHtml 内部已转义 */ isEdit ? keptPipelineTemplateOptionHtml(editingJob.pipelineTemplateId, pipelines, enabledPipelines) : ''}
                 </select>
             </div>
             <div class="form-item">
-                <label>tag/branch${REQUIRED_MARK}</label>
+                <label>${t('pipeline.col.ref')}${REQUIRED_MARK}</label>
                 <select name="gitType" id="pipelineTaskGitTypeSelect" required onchange="onPipelineGitTypeChange()">
                     ${renderPipelineGitTypeOptions(defaultGitType)}
                 </select>
@@ -1897,6 +1938,9 @@ async function openPipelineTaskModal(jobId) {
         renderPipelineWebhookHint();
     }, 100);
 }
+
+// 服务下拉挂在 document 上的点击监听：再次初始化（下一次打开弹窗）时撤掉上一次的，不累积
+let pipelineServicePickerAbort = null;
 
 function initPipelineServiceSearchableSelect() {
     const picker = document.getElementById('pipelineTaskServicePicker');
@@ -1997,11 +2041,19 @@ function initPipelineServiceSearchableSelect() {
         closeDropdown();
     });
 
+    if (pipelineServicePickerAbort) pipelineServicePickerAbort.abort();
+    const abort = new AbortController();
+    pipelineServicePickerAbort = abort;
     document.addEventListener('click', (e) => {
+        if (!picker.isConnected) {
+            // 弹窗已关闭：撤掉监听
+            abort.abort();
+            return;
+        }
         if (!picker.contains(e.target)) {
             closeDropdown();
         }
-    });
+    }, { signal: abort.signal });
 
     syncDisplay();
 }
@@ -2050,7 +2102,8 @@ async function loadServiceBranches(serviceId, selectedBranch, options = {}) {
     const refLabel = getPipelineGitTypeLabel(gitType);
     const labelEl = document.getElementById('pipelineTaskRefLabel');
     const hintEl = document.getElementById('pipelineTaskRefHint');
-    if (labelEl) labelEl.textContent = `Git ${refLabel} *`;
+    if (labelEl) labelEl.innerHTML = `Git ${escapeHtml(refLabel)}${/* html-safe: 固定的必填星号 */ REQUIRED_MARK}`;
+    // required-mark-dynamic：这里只换标签文字，对应的下拉框 #pipelineTaskBranchSelect 在表单里带 required
     if (hintEl) hintEl.textContent = t('pipeline.ref.hint', { type: refLabel });
 
     if (!serviceId) {
@@ -2092,6 +2145,10 @@ async function loadServiceBranches(serviceId, selectedBranch, options = {}) {
         branchSelect.innerHTML = unique.map(b => `
             <option value="${escapeHtml(b)}" ${b === preferred ? 'selected' : ''}>${escapeHtml(b)}</option>
         `).join('');
+        // 原分支 / Tag 已从仓库删除：保留原值并标注，不悄悄换成第一项
+        if (selectedBranch && !unique.includes(selectedBranch)) {
+            keepSelectValue(branchSelect, selectedBranch, t('common.optionMissing', { name: selectedBranch }), 'missing');
+        }
         branchSelect.disabled = false;
         return true;
     } catch (error) {
@@ -2101,9 +2158,9 @@ async function loadServiceBranches(serviceId, selectedBranch, options = {}) {
             ? `<option value="${escapeHtml(selectedBranch)}" selected>${escapeHtml(selectedBranch)}${t('pipeline.ref.listFailedSuffix')}</option>`
             : ('<option value="">' + t('common.loadFailed') + '</option>');
         branchSelect.disabled = false;
-        if (hintEl) hintEl.textContent = t('pipeline.ref.loadFailed', { type: refLabel }) + ': ' + error.message;
+        if (hintEl) hintEl.textContent = t('pipeline.ref.loadFailedWith', { type: refLabel, reason: error.message });
         if (showAlertOnError) {
-            notify(t('pipeline.ref.loadFailed', { type: 'Git ' + refLabel }) + ': ' + error.message, 'error');
+            notify(t('pipeline.ref.loadFailedWith', { type: 'Git ' + refLabel, reason: error.message }), 'error');
         }
         return false;
     }
@@ -2153,7 +2210,7 @@ async function submitEditPipelineTask() {
 
     const jobId = parseInt(form.querySelector('[name="jobId"]')?.value, 10);
     const formData = new FormData(form);
-    const payload = buildPipelineTaskPayload(formData);
+    const payload = buildPipelineTaskPayload(formData, form);
     if (!payload || !jobId) return;
 
     try {
@@ -2212,12 +2269,14 @@ async function showPipelineRollbackModal(jobId, rowJobId) {
 
     try {
         const jobResp = await fetch(`/api/pipeline-run/${jobId}`);
-        if (jobResp.ok) {
-            const job = await jobResp.json();
-            pipelineRollbackContext.prodEnv = !!job.prodEnv;
-            pipelineRollbackContext.serviceName = job.serviceName || job.taskName || '';
-            pipelineRollbackContext.envName = job.envName || '';
+        // 取不到任务详情就不知道是不是生产环境，不能继续（否则会跳过生产环境的二次确认）
+        if (!jobResp.ok) {
+            throw new Error(t('pipeline.rollback.jobLoadFailed'));
         }
+        const job = await jobResp.json();
+        pipelineRollbackContext.prodEnv = !!job.prodEnv;
+        pipelineRollbackContext.serviceName = job.serviceName || job.taskName || '';
+        pipelineRollbackContext.envName = job.envName || '';
 
         const response = await fetch(`/api/pipeline-run/${jobId}/rollback-candidates`);
         let candidates = [];
@@ -2278,7 +2337,7 @@ async function showPipelineRollbackModal(jobId, rowJobId) {
             ` : ''}
             <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px;">
                 <button type="button" class="btn-secondary" onclick="window.closeModal()">${t('common.cancel')}</button>
-                <button type="button" class="btn-primary" onclick="window.submitPipelineRollback()">${t('pipeline.rollback.confirm')}</button>
+                <button type="button" class="btn-primary" onclick="window.submitPipelineRollback(this)">${t('pipeline.rollback.confirm')}</button>
             </div>
         `;
         const footer = document.querySelector('#modalContainer .modal-footer');
@@ -2296,66 +2355,72 @@ async function showPipelineRollbackModal(jobId, rowJobId) {
 }
 window.showPipelineRollbackModal = showPipelineRollbackModal;
 
-async function submitPipelineRollback() {
-    if (!pipelineRollbackContext || !pipelineRollbackContext.jobId) {
-        notify(t('pipeline.rollback.contextLost'));
-        return;
-    }
-    const selected = document.querySelector('input[name="pipelineRollbackSource"]:checked');
-    if (!selected) {
-        notify(t('pipeline.rollback.targetRequired'));
-        return;
-    }
-    if (pipelineRollbackContext.prodEnv) {
-        const confirmed = document.getElementById('pipelineRollbackConfirmProd');
-        if (!confirmed || !confirmed.checked) {
-            notify(t('pipeline.rollback.prodConfirmRequired'));
+/** 确认回滚；button 是弹窗里的「确认回滚」按钮，请求进行中禁用它，同一任务不重复提交 */
+async function submitPipelineRollback(button) {
+    return runExclusive('pipeline-rollback:' + (pipelineRollbackContext && pipelineRollbackContext.jobId), async () => {
+        if (!pipelineRollbackContext || !pipelineRollbackContext.jobId) {
+            notify(t('pipeline.rollback.contextLost'));
             return;
         }
-    }
+        const selected = document.querySelector('input[name="pipelineRollbackSource"]:checked');
+        if (!selected) {
+            notify(t('pipeline.rollback.targetRequired'));
+            return;
+        }
+        // confirmed 只在生产环境、并且勾选了确认框时为 true；后端对生产环境要求它为 true
+        let confirmed = false;
+        if (pipelineRollbackContext.prodEnv) {
+            const confirmBox = document.getElementById('pipelineRollbackConfirmProd');
+            if (!confirmBox || !confirmBox.checked) {
+                notify(t('pipeline.rollback.prodConfirmRequired'));
+                return;
+            }
+            confirmed = true;
+        }
 
-    const sourceJobId = parseInt(selected.value, 10);
-    try {
-        const response = await fetch(`/api/pipeline-run/${pipelineRollbackContext.jobId}/rollback`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                sourceJobId,
-                confirmed: true
-            })
-        });
-        let result = {};
+        const sourceJobId = parseInt(selected.value, 10);
         try {
-            result = await response.json();
-        } catch (e) {
-            result = {};
+            const response = await fetch(`/api/pipeline-run/${pipelineRollbackContext.jobId}/rollback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    sourceJobId,
+                    confirmed
+                })
+            });
+            let result = {};
+            try {
+                result = await response.json();
+            } catch (e) {
+                result = {};
+            }
+            if (!response.ok) {
+                throw new Error(result.message || result.error || response.statusText || t('pipeline.rollback.failed'));
+            }
+            if (typeof window.closeModal === 'function') {
+                window.closeModal();
+            }
+            await loadPipelineJobsView();
+            pipelineListForcePollingJobId = pipelineRollbackContext.rowId;
+            pipelineListForcePollingJobStarted = false;
+            pipelineListForcePollingStartAt = Date.now();
+            startPipelineListPolling();
+        } catch (error) {
+            console.error('Rollback pipeline job error:', error);
+            notify((t('pipeline.rollback.failed') + ': ') + error.message);
         }
-        if (!response.ok) {
-            throw new Error(result.message || result.error || response.statusText || t('pipeline.rollback.failed'));
-        }
-        if (typeof window.closeModal === 'function') {
-            window.closeModal();
-        }
-        await loadPipelineJobsView();
-        pipelineListForcePollingJobId = pipelineRollbackContext.rowId;
-        pipelineListForcePollingJobStarted = false;
-        pipelineListForcePollingStartAt = Date.now();
-        startPipelineListPolling();
-    } catch (error) {
-        console.error('Rollback pipeline job error:', error);
-        notify((t('pipeline.rollback.failed') + ': ') + error.message);
-    }
+    }, button);
 }
 window.submitPipelineRollback = submitPipelineRollback;
 
 async function triggerPipelineBuild(jobId, rowJobId) {
     const rowId = rowJobId != null ? rowJobId : jobId;
     const btn = document.querySelector(`tr[data-job-id="${rowId}"] .btn-success`);
-    const previousLabel = btn ? btn.textContent : 'Run';
+    const previousLabel = btn ? btn.textContent : t('pipeline.run.run');
 
     if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Running...';
+        btn.textContent = t('pipeline.run.running');
     }
 
     try {
@@ -2422,7 +2487,8 @@ function resolvePipelineTaskServiceName() {
     return (option.getAttribute('data-service-name') || option.textContent.split('(')[0] || '').trim();
 }
 
-function buildPipelineTaskPayload(formData) {
+// form 传入时，按表单顺序把第一个没填的字段标红（红框 + 原因）并聚焦；不传时只弹总提示
+function buildPipelineTaskPayload(formData, form) {
     const serviceId = parseInt(formData.get('serviceId'), 10);
     const envId = parseInt(formData.get('envId'), 10);
     const pipelineTemplateId = parseInt(formData.get('pipelineTemplateId'), 10);
@@ -2430,7 +2496,18 @@ function buildPipelineTaskPayload(formData) {
     const gitType = formData.get('gitType') === 'tag' ? 'tag' : 'branch';
     const taskName = resolvePipelineTaskServiceName();
 
-    if (!taskName || !serviceId || !envId || !pipelineTemplateId || !branch) {
+    if (form && typeof clearFieldInvalid === 'function') clearFieldInvalid(form);
+    const missing = [
+        [!envId, '[name="envId"]', 'common.selectEnv'],
+        [!taskName || !serviceId, '.searchable-select-input', 'common.selectService'],
+        [!pipelineTemplateId, '[name="pipelineTemplateId"]', 'pipeline.form.templateRequired'],
+        [!branch, '[name="branch"]', 'pipeline.ref.required']
+    ].find(([isMissing]) => isMissing);
+    if (missing) {
+        const field = form ? form.querySelector(missing[1]) : null;
+        if (field && typeof markFieldInvalid === 'function') {
+            markFieldInvalid(field, t(missing[2]));
+        }
         notify(t('pipeline.msg.formRequired'));
         return null;
     }
@@ -2449,7 +2526,7 @@ async function submitCreatePipelineTask() {
     const form = document.getElementById('createPipelineTaskForm');
     if (!form) return;
 
-    const payload = buildPipelineTaskPayload(new FormData(form));
+    const payload = buildPipelineTaskPayload(new FormData(form), form);
     if (!payload) return;
 
     try {

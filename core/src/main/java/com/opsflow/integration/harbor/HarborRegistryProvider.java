@@ -10,6 +10,8 @@ import com.opsflow.integration.credential.ComponentAuthResolver;
 import com.opsflow.integration.credential.ResolvedAuth;
 import com.opsflow.integration.registry.ImageRef;
 import com.opsflow.integration.registry.ImageRegistryProvider;
+import com.opsflow.integration.registry.PagedFetcher;
+import com.opsflow.integration.registry.PartialList;
 import com.opsflow.integration.registry.RegistryAddress;
 import com.opsflow.integration.registry.RegistryConnection;
 import com.opsflow.integration.registry.RegistryException;
@@ -17,14 +19,17 @@ import com.opsflow.integration.registry.RegistryHttpClient;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -41,6 +46,12 @@ public class HarborRegistryProvider implements ImageRegistryProvider {
 
     @Autowired
     private RegistryHttpClient http;
+
+    /** Harbor 列表接口每页条数（Harbor 允许的最大值） */
+    static final int PAGE_SIZE = 100;
+
+    @Value("${opsflow.registry.max-tags:1000}")
+    private int maxTags = 1000;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -85,7 +96,7 @@ public class HarborRegistryProvider implements ImageRegistryProvider {
         Map<String, Object> result = new HashMap<>();
         ResolvedAuth auth = componentAuthResolver.resolve(component);
         if (!auth.hasAuth()) {
-            return fail(result, "组件认证配置不能为空，请关联钥匙串或填写认证信息");
+            return fail(result, "组件认证配置不能为空，请关联凭据或填写认证信息");
         }
         if (!BasicCredentials.isSupportedType(auth.getAuthType())) {
             return fail(result, "不支持的认证类型: " + auth.getAuthType());
@@ -118,7 +129,7 @@ public class HarborRegistryProvider implements ImageRegistryProvider {
         try {
             String repo = normalizeRepositoryName(ref.getNamespace(), ref.getRepository());
             String url = String.format("%s/api/v2.0/projects/%s/repositories/%s/artifacts/%s",
-                    connection.getBaseUrl(), ref.getNamespace(), encodeRepositoryPath(repo), encode(ref.getTag()));
+                    connection.getBaseUrl(), encode(ref.getNamespace()), encodeRepositoryPath(repo), encode(ref.getTag()));
             return http.get(url, authHeaders(connection)).isSuccess();
         } catch (Exception e) {
             log.debug("镜像不存在或查询失败: {}/{}/{}", ref.getNamespace(), ref.getRepository(), ref.getTag(), e);
@@ -126,97 +137,91 @@ public class HarborRegistryProvider implements ImageRegistryProvider {
         }
     }
 
+    /**
+     * 制品按推送时间倒序翻页（sort=-push_time，最新的先返回），取到 maxTags 个 tag 就停；
+     * 返回前仍在本地按推送时间排序，旧版 Harbor 不认 sort 参数时顺序也对。
+     */
     @Override
     public List<String> listTags(RegistryConnection connection, String namespace, String repository) {
-        try {
-            String repo = normalizeRepositoryName(namespace, repository);
-            if (repo == null || repo.isEmpty()) {
-                return Collections.emptyList();
-            }
-            String url = String.format("%s/api/v2.0/projects/%s/repositories/%s/artifacts?page_size=100&with_tag=true",
-                    connection.getBaseUrl(), namespace, encodeRepositoryPath(repo));
-            RegistryHttpClient.Response response = http.get(url, authHeaders(connection));
-            if (!response.isSuccess() || response.getBody() == null) {
-                return Collections.emptyList();
-            }
-            List<ArtifactInfo> artifacts = objectMapper.readValue(
-                    response.getBody(), new TypeReference<List<ArtifactInfo>>() {});
-            if (artifacts == null) {
-                return Collections.emptyList();
-            }
-            Map<String, String> tagPushTimes = new HashMap<>();
-            for (ArtifactInfo artifact : artifacts) {
-                if (artifact.getTags() == null) {
-                    continue;
-                }
-                for (TagInfo tag : artifact.getTags()) {
-                    if (tag.getName() == null || tag.getName().trim().isEmpty()) {
-                        continue;
-                    }
-                    String name = tag.getName().trim();
-                    String pushTime = tag.getPushTime() != null ? tag.getPushTime() : artifact.getPushTime();
-                    String existing = tagPushTimes.get(name);
-                    if (existing == null || comparePushTime(pushTime, existing) > 0) {
-                        tagPushTimes.put(name, pushTime);
-                    }
-                }
-            }
-            return tagPushTimes.entrySet().stream()
-                    .sorted((e1, e2) -> comparePushTime(e2.getValue(), e1.getValue()))
-                    .map(Map.Entry::getKey)
-                    .collect(Collectors.toList());
-        } catch (Exception e) {
-            log.error("获取镜像标签列表失败: {}/{}", namespace, repository, e);
+        String repo = normalizeRepositoryName(namespace, repository);
+        if (repo == null || repo.isEmpty()) {
             return Collections.emptyList();
         }
+        String url = String.format("%s/api/v2.0/projects/%s/repositories/%s/artifacts?page_size=%d&with_tag=true&sort=-push_time",
+                connection.getBaseUrl(), encode(namespace), encodeRepositoryPath(repo), PAGE_SIZE);
+        List<ArtifactInfo> artifacts = fetchAll("镜像标签 " + namespace + "/" + repo, url, connection,
+                new TypeReference<List<ArtifactInfo>>() {}, got -> distinctTagCount(got) >= maxTags);
+        Map<String, String> tagPushTimes = new HashMap<>();
+        for (ArtifactInfo artifact : artifacts) {
+            if (artifact.getTags() == null) {
+                continue;
+            }
+            for (TagInfo tag : artifact.getTags()) {
+                if (tag.getName() == null || tag.getName().trim().isEmpty()) {
+                    continue;
+                }
+                String name = tag.getName().trim();
+                String pushTime = tag.getPushTime() != null ? tag.getPushTime() : artifact.getPushTime();
+                String existing = tagPushTimes.get(name);
+                if (existing == null || comparePushTime(pushTime, existing) > 0) {
+                    tagPushTimes.put(name, pushTime);
+                }
+            }
+        }
+        List<String> tags = tagPushTimes.entrySet().stream()
+                .sorted((e1, e2) -> comparePushTime(e2.getValue(), e1.getValue()))
+                .map(Map.Entry::getKey)
+                .limit(maxTags)
+                .collect(Collectors.toList());
+        return PartialList.sameCompleteness(artifacts, tags);
+    }
+
+    private static int distinctTagCount(List<ArtifactInfo> artifacts) {
+        Set<String> names = new HashSet<>();
+        for (ArtifactInfo artifact : artifacts) {
+            if (artifact.getTags() != null) {
+                artifact.getTags().stream().map(TagInfo::getName)
+                        .filter(n -> n != null && !n.trim().isEmpty()).forEach(n -> names.add(n.trim()));
+            }
+        }
+        return names.size();
     }
 
     /** Harbor API v2 返回项目数组，不是 {projects:[...]} 包装对象 */
     @Override
     public List<String> listNamespaces(RegistryConnection connection) {
-        try {
-            RegistryHttpClient.Response response = http.get(
-                    connection.getBaseUrl() + "/api/v2.0/projects?page_size=100", authHeaders(connection));
-            if (!response.isSuccess() || response.getBody() == null) {
-                return Collections.emptyList();
-            }
-            List<NamedItem> projects = objectMapper.readValue(response.getBody(), new TypeReference<List<NamedItem>>() {});
-            if (projects == null) {
-                return Collections.emptyList();
-            }
-            return projects.stream()
-                    .map(NamedItem::getName)
-                    .filter(name -> name != null && !name.trim().isEmpty())
-                    .collect(Collectors.toList());
-        } catch (Exception e) {
-            log.error("获取Harbor项目列表失败", e);
-            throw new RegistryException("获取Harbor项目列表失败: " + e.getMessage(), e);
-        }
+        List<NamedItem> projects = fetchAll("Harbor项目列表",
+                connection.getBaseUrl() + "/api/v2.0/projects?page_size=" + PAGE_SIZE, connection,
+                new TypeReference<List<NamedItem>>() {}, null);
+        return PartialList.sameCompleteness(projects, projects.stream()
+                .map(NamedItem::getName)
+                .filter(name -> name != null && !name.trim().isEmpty())
+                .collect(Collectors.toList()));
     }
 
     @Override
     public List<String> listRepositories(RegistryConnection connection, String namespace) {
-        try {
-            RegistryHttpClient.Response response = http.get(connection.getBaseUrl()
-                    + "/api/v2.0/projects/" + namespace + "/repositories?page_size=100", authHeaders(connection));
-            if (!response.isSuccess() || response.getBody() == null) {
-                return Collections.emptyList();
-            }
-            List<NamedItem> repositories = objectMapper.readValue(response.getBody(), new TypeReference<List<NamedItem>>() {});
-            if (repositories == null) {
-                return Collections.emptyList();
-            }
-            return repositories.stream()
-                    .map(NamedItem::getName)
-                    .map(name -> normalizeRepositoryName(namespace, name))
-                    .filter(name -> name != null && !name.isEmpty())
-                    .distinct()
-                    .sorted()
-                    .collect(Collectors.toList());
-        } catch (Exception e) {
-            log.error("获取Harbor仓库列表失败: {}", namespace, e);
-            throw new RegistryException("获取Harbor仓库列表失败: " + e.getMessage(), e);
-        }
+        List<NamedItem> repositories = fetchAll("Harbor仓库列表 " + namespace,
+                connection.getBaseUrl() + "/api/v2.0/projects/" + encode(namespace) + "/repositories?page_size=" + PAGE_SIZE,
+                connection, new TypeReference<List<NamedItem>>() {}, null);
+        return PartialList.sameCompleteness(repositories, repositories.stream()
+                .map(NamedItem::getName)
+                .map(name -> normalizeRepositoryName(namespace, name))
+                .filter(name -> name != null && !name.isEmpty())
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList()));
+    }
+
+    /** Harbor 列表接口统一翻页（按 Link 头），上限和失败处理见 {@link PagedFetcher} */
+    private <T> List<T> fetchAll(String what, String firstUrl, RegistryConnection connection,
+                                 TypeReference<List<T>> type, java.util.function.Predicate<List<T>> enough) {
+        Map<String, String> headers = authHeaders(connection);
+        return PagedFetcher.fetchAll(what, firstUrl, connection.getBaseUrl(), url -> http.get(url, headers),
+                response -> {
+                    List<T> page = objectMapper.readValue(response.getBody(), type);
+                    return page != null ? page : Collections.<T>emptyList();
+                }, http.getListMaxPages(), http.getListTimeoutMs(), enough);
     }
 
     private Map<String, String> authHeaders(RegistryConnection connection) {

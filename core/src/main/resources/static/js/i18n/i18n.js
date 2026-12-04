@@ -33,6 +33,7 @@
             'login.submit': '登录',
             'login.failed': '登录失败，请检查用户名和密码',
             'login.retry': '登录失败，请稍后重试',
+            'login.sessionExpired': '登录已过期，请重新登录',
             // 登录第二步（两步验证）：登录页只加载本文件，相关文案放在这里
             'login.twoFactor.title': '两步验证',
             'login.twoFactor.hint': '打开手机上的验证器 App，输入账号 {username} 的 6 位动态码。',
@@ -49,6 +50,7 @@
             'twoFactor.err.recoveryInvalid': '恢复码不正确或已经用过，还可以再试 {n} 次。',
             'twoFactor.err.tooMany': '尝试次数过多，请重新输入密码登录。',
             'twoFactor.err.expired': '验证已超时，请重新输入密码登录。',
+            'twoFactor.err.pendingExpired': '验证已超时，请重新登录。',
 
             'header.project': '项目',
             'header.allProjects': '全部项目',
@@ -61,8 +63,8 @@
             'header.language': '语言',
 
             'app.console': '控制台',
-            'app.version.buildTime': '构建时间: {time}',
-            'app.version.artifact': '产物: {artifact}',
+            'app.version.buildTime': '构建时间：{time}',
+            'app.version.artifact': '产物：{artifact}',
             'app.version.current': '当前版本 {version}',
             'app.source.notice': 'OpsFlow 社区版 {version} · AGPLv3',
             'app.source.link': '源码',
@@ -90,22 +92,35 @@
             'password.failedWith': '修改失败：{reason}',
 
             'common.close': '关闭',
+            'common.buildStatus.success': '成功',
+            'common.buildStatus.failed': '失败',
+            'common.buildStatus.building': '构建中',
+            'common.buildStatus.deploying': '部署中',
+            'common.buildStatus.running': '运行中',
+            'common.buildStatus.pending': '等待中',
+            'common.buildStatus.aborted': '已中止',
+            'common.buildStatus.skipped': '已跳过',
             'common.confirmTitle': '请确认',
             'common.discardChangesTitle': '放弃未保存的内容？',
+            'common.localeKeptUnsaved': '有未保存的修改，已保留你填写的内容；页面上的部分内容会在保存或刷新后切换为新语言',
             'common.discardChangesMessage': '表单里有还没保存的内容，关闭后会丢失。',
             'common.discardChanges': '放弃并关闭',
             'common.keepEditing': '继续编辑',
             'common.inputTitle': '请输入',
             'common.required': '此项不能为空',
-            'common.failedWith': '操作失败: {reason}',
+            'common.failedWith': '操作失败：{reason}',
             'common.unknownError': '未知错误',
             'common.networkError': '网络错误',
             'common.notLoaded': '页面功能未加载，请刷新页面',
             'common.enabled': '启用',
             'common.disabled': '禁用',
+            // 下拉框保留的当前值：关联项已停用或已不存在（见 utils.js keepSelectValue）
+            'common.optionDisabled': '{name}（已停用）',
+            'common.optionMissing': '{name}（已不存在）',
+            'common.stillLoading': '内容还在加载，请稍后再保存',
             'common.selectEnv': '请选择环境',
             'common.selectService': '请选择服务',
-            'common.modify': '修改',
+            'common.modify': '编辑',
             'common.remove': '移除',
             'common.actions': '操作',
             'common.moreActions': '更多操作',
@@ -124,6 +139,12 @@
             'common.saveFailed': '保存失败',
             'common.addFailed': '添加失败',
             'common.loadFailed': '加载失败',
+            'common.loadFailedWith': '加载失败：{reason}',
+            'common.pager.summary': '共 {total} 条，第 {page} / {pages} 页',
+            'common.pager.perPageBefore': '每页',
+            'common.pager.perPageAfter': '条',
+            'common.pager.prev': '上一页',
+            'common.pager.next': '下一页',
             'common.select': '请选择',
             'common.all': '全部',
             'common.notSet': '不设置',
@@ -187,6 +208,7 @@
             'login.submit': 'Sign in',
             'login.failed': 'Sign-in failed. Check username and password.',
             'login.retry': 'Sign-in failed. Please try again.',
+            'login.sessionExpired': 'Your session has expired. Please sign in again.',
             'login.twoFactor.title': 'Two-step verification',
             'login.twoFactor.hint': 'Open your authenticator app and enter the 6-digit code for {username}.',
             'login.twoFactor.recoveryHint': 'Enter an unused recovery code (xxxx-xxxx). Each recovery code works once.',
@@ -202,6 +224,7 @@
             'twoFactor.err.recoveryInvalid': 'That recovery code is incorrect or already used. {n} attempts left.',
             'twoFactor.err.tooMany': 'Too many attempts. Sign in with your password again.',
             'twoFactor.err.expired': 'Verification timed out. Sign in with your password again.',
+            'twoFactor.err.pendingExpired': 'Verification timed out. Please sign in again.',
 
             'header.project': 'Project',
             'header.allProjects': 'All projects',
@@ -243,8 +266,17 @@
             'password.failedWith': 'Failed to change password: {reason}',
 
             'common.close': 'Close',
+            'common.buildStatus.success': 'Success',
+            'common.buildStatus.failed': 'Failed',
+            'common.buildStatus.building': 'Building',
+            'common.buildStatus.deploying': 'Deploying',
+            'common.buildStatus.running': 'Running',
+            'common.buildStatus.pending': 'Pending',
+            'common.buildStatus.aborted': 'Aborted',
+            'common.buildStatus.skipped': 'Skipped',
             'common.confirmTitle': 'Please confirm',
             'common.discardChangesTitle': 'Discard unsaved changes?',
+            'common.localeKeptUnsaved': 'You have unsaved changes, so your input was kept. Some content on this page will switch language after you save or refresh.',
             'common.discardChangesMessage': 'This form has unsaved changes. They will be lost if you close it.',
             'common.discardChanges': 'Discard',
             'common.keepEditing': 'Keep editing',
@@ -256,6 +288,9 @@
             'common.notLoaded': 'This feature has not loaded. Please refresh the page.',
             'common.enabled': 'Enabled',
             'common.disabled': 'Disabled',
+            'common.optionDisabled': '{name} (disabled)',
+            'common.optionMissing': '{name} (no longer exists)',
+            'common.stillLoading': 'Still loading. Please wait a moment and save again.',
             'common.selectEnv': 'Select an environment',
             'common.selectService': 'Select a service',
             'common.modify': 'Edit',
@@ -277,6 +312,12 @@
             'common.saveFailed': 'Failed to save',
             'common.addFailed': 'Failed to add',
             'common.loadFailed': 'Failed to load',
+            'common.loadFailedWith': 'Failed to load: {reason}',
+            'common.pager.summary': '{total} items, page {page} of {pages}',
+            'common.pager.perPageBefore': 'Show',
+            'common.pager.perPageAfter': 'per page',
+            'common.pager.prev': 'Previous',
+            'common.pager.next': 'Next',
             'common.select': 'Select',
             'common.all': 'All',
             'common.notSet': 'Not set',
@@ -327,7 +368,8 @@
         return 'zh';
     }
 
-    function getLocale() {
+    /** 启动时读一次保存的语言（没有时按浏览器语言） */
+    function readSavedLocale() {
         try {
             var saved = localStorage.getItem(STORAGE_KEY);
             if (saved === 'zh' || saved === 'en') {
@@ -336,6 +378,14 @@
         } catch (e) { /* ignore */ }
         var nav = (navigator.language || navigator.userLanguage || 'zh').toLowerCase();
         return normalizeLocale(nav);
+    }
+
+    // 本页的语言固定在内存里：别的标签页改了 localStorage 不影响本页已渲染和之后渲染的文案（避免中英混排），
+    // 本页切换语言或刷新后才变
+    var currentLocale = readSavedLocale();
+
+    function getLocale() {
+        return currentLocale;
     }
 
     function t(key, vars) {
@@ -401,14 +451,11 @@
         if (document.documentElement) {
             document.documentElement.lang = locale === 'en' ? 'en' : 'zh-CN';
         }
-        // 只在整页刷新文案时重置标题；局部刷新（如某个区块）不能覆盖当前页面的标题
-        if (scope === document && document.title && document.body && document.body.classList.contains('dashboard-page')) {
-            document.title = t('app.consoleTitle');
-        }
     }
 
     function setLocale(locale, options) {
         var next = normalizeLocale(locale);
+        currentLocale = next;
         try {
             localStorage.setItem(STORAGE_KEY, next);
         } catch (e) { /* ignore */ }

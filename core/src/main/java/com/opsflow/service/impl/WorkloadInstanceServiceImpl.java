@@ -32,6 +32,8 @@ public class WorkloadInstanceServiceImpl implements WorkloadInstanceService {
     private static final int MAX_TAIL_LINES = 2000;
     private static final int MAX_LOG_CHARS = 1024 * 1024;
     private static final String SPLIT = "__OPSFLOW_SPLIT__";
+    private static final String NOT_OWNED = "__OPSFLOW_NOT_OWNED__";
+    private static final String NOT_OWNED_MESSAGE = "Pod 不属于当前服务";
     private static final Pattern K8S_NAME = Pattern.compile("[a-z0-9]([-a-z0-9.]*[a-z0-9])?");
 
     @Autowired
@@ -70,10 +72,8 @@ public class WorkloadInstanceServiceImpl implements WorkloadInstanceService {
         Target t = resolveTarget(jobId);
         String ns = NodeCommandHelper.shellQuote(t.namespace);
         String deploy = NodeCommandHelper.shellQuote("deployment/" + t.deployment);
-        String selectorTpl = NodeCommandHelper.shellQuote(
-                "{{range $k, $v := .spec.selector.matchLabels}}{{$k}}={{$v}},{{end}}");
         String script = "D=$(kubectl -n " + ns + " get " + deploy + " -o json --request-timeout=15s 2>&1) || { echo \"$D\"; exit 1; }\n"
-                + "SEL=$(kubectl -n " + ns + " get " + deploy + " -o go-template=" + selectorTpl + " --request-timeout=15s 2>&1) || { echo \"$SEL\"; exit 1; }\n"
+                + selectorScript(t)
                 + "P=$(kubectl -n " + ns + " get pods -l \"${SEL%,}\" -o json --request-timeout=15s 2>&1) || { echo \"$P\"; exit 1; }\n"
                 + "echo \"$D\"; echo '" + SPLIT + "'; echo \"$P\"\n";
         String output = runKubectl(t, script, "instances");
@@ -104,7 +104,7 @@ public class WorkloadInstanceServiceImpl implements WorkloadInstanceService {
         Target t = resolveTarget(jobId);
         assertOwnPod(t, podName);
         int tail = tailLines == null || tailLines <= 0 ? DEFAULT_TAIL_LINES : Math.min(tailLines, MAX_TAIL_LINES);
-        StringBuilder cmd = new StringBuilder("kubectl -n ").append(NodeCommandHelper.shellQuote(t.namespace))
+        StringBuilder cmd = new StringBuilder(ownerCheckScript(t, podName)).append("kubectl -n ").append(NodeCommandHelper.shellQuote(t.namespace))
                 .append(" logs ").append(NodeCommandHelper.shellQuote(podName))
                 .append(" --tail=").append(tail).append(" --timestamps --request-timeout=20s");
         if (container != null && !container.trim().isEmpty()) {
@@ -127,7 +127,7 @@ public class WorkloadInstanceServiceImpl implements WorkloadInstanceService {
     public List<Map<String, Object>> podEvents(Long jobId, String podName) {
         Target t = resolveTarget(jobId);
         assertOwnPod(t, podName);
-        String script = "kubectl -n " + NodeCommandHelper.shellQuote(t.namespace)
+        String script = ownerCheckScript(t, podName) + "kubectl -n " + NodeCommandHelper.shellQuote(t.namespace)
                 + " get events --field-selector " + NodeCommandHelper.shellQuote("involvedObject.name=" + podName)
                 + " -o json --request-timeout=15s 2>&1\n";
         JsonNode events = readJson(runKubectl(t, script, "events"));
@@ -200,12 +200,39 @@ public class WorkloadInstanceServiceImpl implements WorkloadInstanceService {
     }
 
     /**
-     * 只允许查看本服务 Deployment 创建的 Pod（{deployment}-{rs hash}-{pod hash}），避免越权读取同命名空间其它服务
+     * 只允许查看本服务 Deployment 创建的 Pod：这里只做名称的前置过滤（{deployment}-{rs hash}-{pod hash}），
+     * 明显不对的名称不用连集群；真正的归属由 {@link #ownerCheckScript} 按 Deployment 的选择器在集群里判断，
+     * 因为同命名空间里别的服务的 Pod 名也可能以「本服务名-」开头（如 api 与 api-admin）。
      */
     private void assertOwnPod(Target t, String podName) {
         if (podName == null || !K8S_NAME.matcher(podName).matches() || !podName.startsWith(t.deployment + "-")) {
-            throw new BusinessException("Pod 不属于当前服务");
+            throw new BusinessException(NOT_OWNED_MESSAGE);
         }
+    }
+
+    /** 读取本服务 Deployment 的 matchLabels，写入 shell 变量 SEL（形如 a=1,b=2,） */
+    private static String selectorScript(Target t) {
+        String ns = NodeCommandHelper.shellQuote(t.namespace);
+        String deploy = NodeCommandHelper.shellQuote("deployment/" + t.deployment);
+        String selectorTpl = NodeCommandHelper.shellQuote(
+                "{{range $k, $v := .spec.selector.matchLabels}}{{$k}}={{$v}},{{end}}");
+        return "SEL=$(kubectl -n " + ns + " get " + deploy + " -o go-template=" + selectorTpl
+                + " --request-timeout=15s 2>&1) || { echo \"$SEL\"; exit 1; }\n";
+    }
+
+    /**
+     * 在同一次远程调用里先确认 Pod 由本服务 Deployment 的选择器选中，不是则输出 {@link #NOT_OWNED} 并退出。
+     * 选择器为空时 {@code -l ""} 会匹配全部 Pod，所以直接判定不属于；查询结果不是 {@code pod/<名称>} 时也判定不属于。
+     */
+    private static String ownerCheckScript(Target t, String podName) {
+        String ns = NodeCommandHelper.shellQuote(t.namespace);
+        return selectorScript(t)
+                + "[ -n \"${SEL%,}\" ] || { echo " + NOT_OWNED + "; exit 3; }\n"
+                + "OWN=$(kubectl -n " + ns + " get pods -l \"${SEL%,}\" --field-selector "
+                + NodeCommandHelper.shellQuote("metadata.name=" + podName)
+                + " -o name --request-timeout=15s 2>&1) || { echo \"$OWN\"; exit 1; }\n"
+                // 查不到时 kubectl 退出码为 0，并把「No resources found」写到 stderr（已并入 OWN），所以按 pod/ 前缀判断
+                + "case \"$OWN\" in pod/*) ;; *) echo " + NOT_OWNED + "; exit 3;; esac\n";
     }
 
     private String runKubectl(Target t, String script, String purpose) {
@@ -218,6 +245,9 @@ public class WorkloadInstanceServiceImpl implements WorkloadInstanceService {
         String command = kubeSetup + script;
         NodeCommandHelper.CommandResult result = nodeCommandHelper.runOnNode(t.nodeId, command, COMMAND_TIMEOUT_MS);
         String output = result.getOutput() != null ? result.getOutput().trim() : "";
+        if (output.startsWith(NOT_OWNED)) {
+            throw new BusinessException(NOT_OWNED_MESSAGE);
+        }
         if (!result.isSuccess()) {
             String message = output.isEmpty() ? result.getErrorMessage() : output;
             if (message != null && message.length() > 500) {

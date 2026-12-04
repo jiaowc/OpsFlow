@@ -89,4 +89,10 @@ public class BuildJob {
      * 关联上线任务 ID；由审批通过后的 CD 流程创建时不为空
      */
     private Long deployTaskId;
+
+    /**
+     * 作废时间：上线任务解锁时，解锁前建出的 CD 模块被作废，不再参与调度、重试和任务状态汇总；
+     * 为空表示有效。只有企业版的上线任务会写，普通流水线 Job 一直为空
+     */
+    private LocalDateTime supersededAt;
 }

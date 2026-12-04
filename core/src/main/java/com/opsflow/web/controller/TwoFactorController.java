@@ -3,6 +3,7 @@ package com.opsflow.web.controller;
 import com.opsflow.dao.mapper.UserMapper;
 import com.opsflow.dao.model.User;
 import com.opsflow.service.TwoFactorService;
+import com.opsflow.web.security.SessionAccountChecker;
 import com.opsflow.web.security.TwoFactorSession;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.StringUtils;
@@ -34,6 +35,9 @@ public class TwoFactorController {
 
     @Autowired
     private UserMapper userMapper;
+
+    @Autowired
+    private SessionAccountChecker sessionAccountChecker;
 
     /** 测试里替换成固定时间 */
     private java.util.function.LongSupplier clock = System::currentTimeMillis;
@@ -91,13 +95,17 @@ public class TwoFactorController {
             TwoFactorSession.clearEnroll(session);
             return fail("two_factor.enroll_expired", "绑定已超时，请重新开始");
         }
-        if (twoFactorService.isEnrolled(user.getId())
-                && !Boolean.TRUE.equals(session.getAttribute(TwoFactorSession.ENROLL_REPLACE))) {
+        boolean replacing = twoFactorService.isEnrolled(user.getId());
+        if (replacing && !Boolean.TRUE.equals(session.getAttribute(TwoFactorSession.ENROLL_REPLACE))) {
             return fail("two_factor.already_enrolled", "已绑定两步验证，如需更换请使用「更换验证器」");
         }
         List<String> codes = twoFactorService.confirmEnroll(user.getId(), (String) secret, param(body, "code"));
         if (codes == null) {
             return fail("two_factor.code_invalid", "动态码不正确，请确认手机时间准确后输入最新的动态码");
+        }
+        if (replacing) {
+            // 更换验证器（通常是旧手机丢了）：其他已登录的会话作废，当前会话保持登录
+            sessionAccountChecker.revokeOtherSessions(user.getId(), session);
         }
         TwoFactorSession.clearEnroll(session);
         session.removeAttribute(TwoFactorSession.MUST_ENROLL);
@@ -143,6 +151,7 @@ public class TwoFactorController {
         }
         twoFactorService.remove(user.getId());
         TwoFactorSession.clearEnroll(session);
+        sessionAccountChecker.revokeOtherSessions(user.getId(), session);
         return ok();
     }
 

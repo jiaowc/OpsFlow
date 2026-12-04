@@ -15,6 +15,7 @@ import java.util.List;
 /**
  * 社区版：普通流水线可以直接部署生产环境，但当前用户要有 {@link #PROD_DEPLOY_PERMISSION}。
  * <p>Webhook 推送触发没有用户会话，直接放行；拿不到会话的其他调用（如后台线程）对生产环境一律拒绝。</p>
+ * <p>回滚（{@link Trigger#ROLLBACK}）不在这里拦截，由 pipeline:rollback 权限和生产二次确认控制。</p>
  */
 public class DefaultProdDeployPolicy implements ProdDeployPolicy {
 
@@ -31,7 +32,8 @@ public class DefaultProdDeployPolicy implements ProdDeployPolicy {
 
     @Override
     public void checkDirectDeploy(Env env, Trigger trigger) {
-        if (env == null || !env.isProdEnv() || trigger == Trigger.WEBHOOK_PUSH) {
+        // 回滚：社区版由 pipeline:rollback 权限和生产二次确认控制，这里不额外拦截
+        if (env == null || !env.isProdEnv() || trigger == Trigger.WEBHOOK_PUSH || trigger == Trigger.ROLLBACK) {
             return;
         }
         if (!currentUserCanDeployProd()) {
