@@ -24,7 +24,7 @@ function unregisterConfigTabLoader(tabName, loader) {
 }
 window.unregisterConfigTabLoader = unregisterConfigTabLoader;
 
-// 系统/配置区标签页切换（流水线配置、凭据，以及扩展提供的配置页）
+// 系统/配置区标签页切换（CI/CD 配置、凭据，以及扩展提供的配置页）
 function showConfigTab(tabName, element) {
     try {
         const scope = (element && element.closest('.content-section'))
@@ -77,11 +77,6 @@ function showConfigTab(tabName, element) {
                 if (typeof window.loadStepDefs === 'function') {
                     window.loadStepDefs();
             }
-            break;
-        case 'pipeline-view':
-                if (typeof window.loadPipelineViewsAdmin === 'function') {
-                    window.loadPipelineViewsAdmin();
-                }
             break;
         default:
                 // 扩展追加到配置页的页签通过 registerConfigTabLoader 注册加载函数

@@ -103,11 +103,10 @@ OpsFlowI18n.register({
         'system.pipeline.copySuffix': ' 副本',
         'system.component.keychain': '凭据',
         // dashboard.html 静态文案
-        'system.pipelineConfig.subtitle': '管理步骤、流水线模版、构建/部署模版与视图',
+        'system.pipelineConfig.subtitle': '管理步骤、流水线模版和构建/部署模版',
         'system.pipelineConfig.tab.steps': '步骤管理',
         'system.pipelineConfig.tab.pipelines': '流水线模版',
         'system.pipelineConfig.tab.templates': '文件模版',
-        'system.pipelineConfig.tab.views': '视图管理',
         'system.pipeline.subtitle': '定义 CI/CD 流水线步骤与执行节点',
         'system.pipeline.column': '流水线'
     },
@@ -214,11 +213,10 @@ OpsFlowI18n.register({
         'system.pipeline.copySuffix': ' copy',
         'system.component.keychain': 'Credential',
         // dashboard.html 静态文案
-        'system.pipelineConfig.subtitle': 'Manage steps, pipeline templates, build/deploy templates and views',
+        'system.pipelineConfig.subtitle': 'Manage steps, pipeline templates and build/deploy templates',
         'system.pipelineConfig.tab.steps': 'Steps',
         'system.pipelineConfig.tab.pipelines': 'Pipeline templates',
         'system.pipelineConfig.tab.templates': 'File templates',
-        'system.pipelineConfig.tab.views': 'Views',
         'system.pipeline.subtitle': 'Define CI/CD pipeline steps and execution nodes',
         'system.pipeline.column': 'Pipeline'
     }

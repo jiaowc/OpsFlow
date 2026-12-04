@@ -12,6 +12,7 @@
 //   loader      进入页面时调用的全局函数名
 //   defaultTab  配置类页面：进入时激活的默认页签（没有已激活页签时），与 loader 二选一
 //   aliases     旧地址，前端按同一页面处理（后端另有重定向）
+//   movedTabs   已搬到别的页面的旧页签：{ 旧页签: 新页面 section }，打开 <path>#<旧页签> 时改到新页面
 //   home        访问 / 或未知地址时显示的页面，只能有一个
 // ============================================
 window.OPSFLOW_CORE_ROUTES = Object.freeze([
@@ -23,7 +24,9 @@ window.OPSFLOW_CORE_ROUTES = Object.freeze([
     { section: 'clusters', path: '/clusters', titleKey: 'menu.clusters', loader: 'loadClusters' },
     { section: 'nodes', path: '/nodes', titleKey: 'menu.nodes', loader: 'loadNodes' },
     { section: 'users', path: '/users', titleKey: 'menu.users', loader: 'loadUsersPage' },
-    { section: 'pipeline-config', path: '/pipeline-config', titleKey: 'menu.pipelineConfig', defaultTab: 'step-def', aliases: ['/system'] },
+    { section: 'pipeline-views', path: '/pipeline-views', titleKey: 'menu.pipelineViews', loader: 'loadPipelineViewsAdmin' },
+    { section: 'pipeline-config', path: '/pipeline-config', titleKey: 'menu.pipelineConfig', defaultTab: 'step-def', aliases: ['/system'],
+        movedTabs: { 'pipeline-view': 'pipeline-views' } },
     { section: 'credentials-config', path: '/credentials', titleKey: 'menu.credentials', defaultTab: 'keychain' },
     { section: 'auth-config', path: '/authentication', titleKey: 'menu.auth', defaultTab: 'ldap', aliases: ['/ldap'] },
     { section: 'security-config', path: '/security', titleKey: 'menu.security', defaultTab: 'two-factor' }
