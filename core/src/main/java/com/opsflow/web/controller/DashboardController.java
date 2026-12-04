@@ -23,6 +23,7 @@ public class DashboardController {
         "/clusters",
         "/nodes",
         "/users",
+        "/pipeline-views",
         "/pipeline-config",
         "/credentials",
         "/authentication",
@@ -32,7 +33,7 @@ public class DashboardController {
         return DASHBOARD;
     }
 
-    /** 兼容旧入口，重定向到流水线配置 */
+    /** 兼容旧入口，重定向到 CI/CD 配置 */
     @GetMapping("/system")
     public String system() {
         return "redirect:/pipeline-config";

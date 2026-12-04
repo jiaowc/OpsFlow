@@ -484,6 +484,8 @@ const SECTION_ROUTES = {};
 const ROUTE_SECTIONS = {};
 /** 进入页面时的动作（section -> 全局函数名，或 { defaultTab }） */
 const SECTION_LOADERS = {};
+/** 已搬到别的页面的旧页签（section -> { 旧页签: 新 section }），来自 routes.js 的 movedTabs */
+const MOVED_TABS = {};
 const CORE_ROUTES = window.OPSFLOW_CORE_ROUTES || [];
 const HOME_SECTION = (CORE_ROUTES.find(r => r.home) || CORE_ROUTES[0] || { section: 'statistics' }).section;
 
@@ -519,6 +521,7 @@ function registerSection(def) {
     SECTION_ROUTES[def.section] = def.path;
     paths.forEach(p => { ROUTE_SECTIONS[p] = def.section; });
     if (def.labelKey) SECTION_TITLE_KEYS[def.section] = def.labelKey;
+    if (def.movedTabs) MOVED_TABS[def.section] = def.movedTabs;
     if (def.defaultTab) {
         SECTION_LOADERS[def.section] = { defaultTab: def.defaultTab };
     } else if (def.loader) {
@@ -533,6 +536,7 @@ function unregisterSection(section) {
     delete SECTION_ROUTES[section];
     delete SECTION_TITLE_KEYS[section];
     delete SECTION_LOADERS[section];
+    delete MOVED_TABS[section];
 }
 
 CORE_ROUTES.forEach(r => registerSection({
@@ -541,7 +545,8 @@ CORE_ROUTES.forEach(r => registerSection({
     labelKey: r.titleKey,
     loader: r.loader,
     defaultTab: r.defaultTab,
-    aliases: r.aliases
+    aliases: r.aliases,
+    movedTabs: r.movedTabs
 }));
 
 window.registerSection = registerSection;
@@ -635,8 +640,13 @@ function bindMenuNavigation() {
             return;
         }
         const sectionId = active.id.replace(/-section$/, '');
+        const tab = getTabFromHash();
+        if (MOVED_TABS[sectionId] && MOVED_TABS[sectionId][tab]) {
+            showSection(sectionId, null, { tab });
+            return;
+        }
         const loader = SECTION_LOADERS[sectionId];
-        activateConfigSectionDefault(sectionId, loader && loader.defaultTab, getTabFromHash());
+        activateConfigSectionDefault(sectionId, loader && loader.defaultTab, tab);
     });
 }
 
@@ -688,6 +698,17 @@ function firstAccessibleSection() {
 function showSection(sectionId, element, options) {
     const opts = options || {};
     let updateHistory = opts.updateHistory !== false;
+
+    // 旧书签 /<path>#<旧页签>：页签已搬到别的页面时改到新页面，地址也换成新页面的（不留旧地址的历史记录）
+    const movedTo = opts.tab && MOVED_TABS[sectionId] && MOVED_TABS[sectionId][opts.tab];
+    if (movedTo && SECTION_ROUTES[movedTo]) {
+        sectionId = movedTo;
+        element = document.querySelector(`.menu-item[data-section="${sectionId}"]`);
+        opts.tab = '';
+        history.replaceState({ section: sectionId }, '', getPathForSection(sectionId));
+        document.title = (SECTION_TITLES[sectionId] || t('app.console')) + ' - OPSFLOW';
+        updateHistory = false;
+    }
 
     // 深链或书签进入无权限页面时，改到第一个有权限的菜单；扩展页面因 License 未开通被拦时给出提示
     if (!canAccessSection(sectionId)) {
@@ -1129,7 +1150,7 @@ window.onLocaleChange = function () {
     }
 };
 
-// 配置区（带 .system-config-tabs 页签的页面：流水线配置、凭据与组件，以及扩展提供的配置页）的页签和按钮统一用事件委托处理。
+// 配置区（带 .system-config-tabs 页签的页面：CI/CD 配置、凭据与组件，以及扩展提供的配置页）的页签和按钮统一用事件委托处理。
 // 「添加步骤」和各模版的「添加」按钮由 step-def.js / template.js 自行绑定，不在这里处理。
 function bindConfigSectionActions() {
     const root = document.querySelector('.main-content');
@@ -1152,7 +1173,6 @@ function bindConfigSectionActions() {
     };
     const buttonActions = {
         addPipelineBtn: 'showAddPipelineModal',
-        addPipelineViewBtn: 'showCreatePipelineViewModal',
         addComponentBtn: 'showAddComponentModal'
     };
     root.addEventListener('click', function (e) {
@@ -1175,7 +1195,7 @@ function bindConfigSectionActions() {
             }
             return;
         }
-        const actionBtn = e.target.closest('#addPipelineBtn, #addPipelineViewBtn, #addComponentBtn');
+        const actionBtn = e.target.closest('#addPipelineBtn, #addComponentBtn');
         if (actionBtn) {
             handle(buttonActions[actionBtn.id]);
             return;

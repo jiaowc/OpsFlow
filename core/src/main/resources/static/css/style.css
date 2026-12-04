@@ -2138,8 +2138,10 @@ td .btn-success {
    完整地址放在 title 里。单元格 max-width: 0 让长 URL 不参与列宽计算、不会把表格撑宽 */
 .data-table th.col-truncate {
     min-width: 160px;
-    /* 内容已经省略显示，表头太长（多见于英文）时允许换行，不让表头把整张表撑宽 */
+    /* 内容已经省略显示，表头太长（多见于英文）时允许在词与词之间换行，不让表头把整张表撑宽；
+       keep-all 保证不把一个词从中间拆开（中文表头整体算一个词，不会被列的最小宽度挤成两行） */
     white-space: normal;
+    word-break: keep-all;
 }
 
 .data-table:has(> thead > tr > th:nth-child(1).col-truncate) > tbody > tr > td:nth-child(1),
