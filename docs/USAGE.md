@@ -299,6 +299,17 @@ docker build 命令可用变量：`${harbor}`（同 `${registry}`，默认镜像
 docker build -f ${dockerfilePath} -t ${harbor}/${namespace}/${serviceName}:${tag} ${workspace}
 ```
 
+**命令里的变量和保存前检查**：各类步骤的命令执行时，平台替换的 `${变量}` 不一样：
+
+| 命令 | 平台会替换的变量 |
+|------|------------------|
+| 代码构建的「构建命令」 | 和 6.3 模版变量相同（`${serviceName}` `${env}` `${branch}` `${commitId}` 等）。取值直接拼进命令，含空格、引号、中文等字符时构建直接失败，所以 `${service}`（服务名称，可能含中文）建议换成 `${serviceName}` |
+| 镜像制作的「docker build 命令」 | 只有 `${registry}` / `${harbor}`、`${namespace}`（K8s 命名空间，环境没配时用环境名称）、`${serviceName}` / `${serviceCode}`、`${tag}` / `${imageTag}`、`${image}` / `${imageFullName}`、`${dockerfilePath}`、`${workspace}`；`${env}`、`${branch}` 等**不会**被替换 |
+| 上传镜像的「docker push 命令」 | 只有 `${imageFullName}` / `${image}` |
+| 开始部署的「额外部署脚本」、清理缓存的「清理命令」 | 不替换任何平台变量，原样交给 shell |
+
+这些命令字段下方有「检查变量」，点「确定」保存时也会自动检查：变量名写错（如 `${evn}`）、写成 `$env` 这种 shell 写法、用了这个命令里不会被替换的变量，第一次点「确定」不保存，列出问题和建议写法；如果是有意这样写，再点一次「确定」按原样保存。命令最终交给构建 / 部署节点的 shell 执行，`$JAR`、`$(find ...)`、`${JAVA_HOME}` 这类 shell 自己的变量不算问题，列在「原样保留」里，平台不替换。检查只是提示，不影响已有步骤的运行，后端保存接口也不拦。流水线模版里覆盖的构建命令同样检查。
+
 ### 6.2 流水线模版
 
 「流水线模版」页签 →「新建流水线模版」：填写**模版名称**，选择**流水线类型** CI / CD / CI/CD（都必填）；用「关联 CI 步骤」「关联 CD 步骤」按顺序加步骤（每一步都要选步骤定义，可用 ↑ ↓ 调整顺序，可覆盖执行超时和构建命令、Dockerfile、Deployment、Service 等内容，「检查变量」校验占位符），并选择**候选构建节点**和**部署节点**。列表里的「克隆」可以复制一条已有流水线再改。系统内置一套默认流水线可参考。
@@ -330,6 +341,21 @@ docker build -f ${dockerfilePath} -t ${harbor}/${namespace}/${serviceName}:${tag
 | `${image}` / `${imageFullName}` | 完整镜像地址 |
 | `${imageTag}` / `${commitId}` | 镜像 Tag / 提交 ID |
 | `${serviceType}` | Service 类型，默认 ClusterIP |
+
+变量写法有问题只是提示：确认是有意这样写的（shell 变量、构建时传入的自定义参数等），再点一次「确认」照样保存。
+
+**内容格式检查**：Dockerfile、Deployment、Service 的内容在保存前还会检查格式，有问题时**不能保存**，再点「确认」也不行，改好后才能保存。检查面板里会写出第几行、什么问题，点行号能跳到那一行。
+
+Dockerfile：去掉注释、空行和 `ARG` 后，第一条指令必须是 `FROM`，并且 `FROM` 后面写了基础镜像（`ARG` 写在 `FROM` 前面用来指定镜像版本是允许的）。
+
+Deployment、Service：先把平台变量换成示例值，再按 YAML 解析，要求：
+
+- YAML 格式正确（缩进不能用 Tab，冒号、列表写法等）；
+- 可以用 `---` 把多个资源写在一个模版里（例如 Deployment 加 ConfigMap、Service 加 Ingress），部署时一起应用；只有 `---`、没有内容的空文档会跳过；
+- 每个文档都有 `apiVersion`、`kind`、`metadata.name`；
+- 至少有一个文档的 `kind` 和模版类型一致（区分大小写）：Deployment 模版里要有 `kind: Deployment`，Service 模版里要有 `kind: Service`。部署步骤固定按 Deployment 更新镜像、检查滚动状态，所以 Deployment 模版只写 StatefulSet 等其他类型时，部署会失败，保存时也会被拦下。
+
+文件模版、步骤管理里步骤自带的 Dockerfile / Deployment / Service 内容、流水线模版里覆盖的内容都会检查；文件模版、步骤定义、流水线模版的保存接口也会拒绝，原因和页面上的一致（流水线模版会写明是第几个步骤）。只在新建、编辑保存时检查，已有的模版不受影响，下次编辑保存时才会检查。
 
 ### 6.4 视图管理
 

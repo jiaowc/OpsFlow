@@ -2,6 +2,26 @@
 
 升级步骤见 [部署文档「升级」](deployment/DEPLOYMENT.md#升级)：备份数据库和 `./data` → 换新版本 → 启动时自动迁移。本文只列**行为和接口的变化**。
 
+## 1.1.16（2026-12-05）
+
+本版给模版和步骤命令加了保存前检查：Deployment、Service、Dockerfile 模版写错了不能保存（硬错误），步骤命令里的 `${变量}` 给出软提示。只在新建、编辑保存时检查，**没有数据库迁移**，不改库里已有的数据。
+
+**回退到 1.1.15**：换回 1.1.15 镜像即可，不需要处理数据库。
+
+- **Deployment、Service 模版保存前检查格式，写错了不能保存**（社区版、企业版）：以前 YAML 写错、缺 `kind`、`kind` 写成别的类型都能保存，到部署时才失败。现在文件模版、步骤管理里步骤自带的内容、流水线模版里覆盖的内容，保存前都会把平台变量换成示例值后解析 YAML，每个文档都要有 `apiVersion`、`kind`、`metadata.name`，并且至少有一个文档的 `kind` 和模版类型一致（Deployment 模版里要有 `Deployment`，Service 模版里要有 `Service`）。用 `---` 分隔的多文档照常可用，空文档跳过，详见[使用文档 6.3](USAGE.md#63-文件模版)。
+  - 这类问题是**硬错误**：检查面板显示行号和原因，再点「确认」也不能跳过。原来的 `${变量}` 写法提示不变，仍可再点一次「确认」照样保存。
+  - 后端同样校验：`POST /api/pipeline-template/create`、`PUT /api/pipeline-template/{id}`，以及步骤定义保存时 `contentConfig` 里的 `deploymentTemplateContent`、`serviceTemplateContent` 有问题时返回 400，原因形如「Deployment 模版内容有误：第 2 行，kind 是 StatefulSet，Deployment 模版应为 Deployment（区分大小写）」。
+  - 流水线模版同样校验：`POST /api/pipeline/create`、`PUT /api/pipeline/{id}` 里每个步骤 `parameters` 中覆盖的 `dockerfileContent`、`deploymentTemplateContent`、`serviceTemplateContent` 有问题时返回 400，原因前面带上步骤位置，形如「第 2 个步骤「渲染模版」的 Deployment 模版内容有误：第 2 行，…」。
+  - 直接调接口保存模版、步骤定义、流水线的脚本要先改好内容。
+  - `POST /api/pipeline-template/check-variables` 的返回新增 `errors`（`[{line, message}]`，`line` 可能为空）和 `blocked`（有 `errors` 时为 true）；`passed` 现在要求变量写法和格式都没有问题。原有字段不变。
+  - **已有的模版不受影响**：只在新建、编辑保存时检查，不改库里的数据，没有数据库迁移。已有的模版如果格式有问题，下次编辑保存时会被拦下，按提示改好即可。内置的默认模版能通过检查。
+  - 回退换回旧镜像即可。
+- **Dockerfile 模版保存前检查第一条指令，不是 FROM 不能保存**（社区版、企业版）：去掉注释、空行和 `ARG` 后，第一条指令必须是 `FROM`，且 `FROM` 后面写了基础镜像；以前缺 `FROM` 也能保存，到 docker build 时才失败。和上一条一样是硬错误，文件模版保存接口、步骤定义保存时 `contentConfig.dockerfileContent`、流水线保存时步骤 `parameters.dockerfileContent` 有问题时返回 400（「Dockerfile 模版内容有误：第 1 行，第一条指令应为 FROM……」），`check-variables` 在 `errors` 里返回。`ARG` 写在 `FROM` 前面、`# syntax=`、`# escape=` 等写法照常可用。已有的模版不受影响，没有数据库迁移，回退换回旧镜像即可。
+- **步骤命令里的 `${变量}` 保存前检查**（社区版、企业版）：步骤管理的构建命令、docker build 命令、docker push 命令、额外部署脚本、清理命令，以及流水线模版里覆盖的构建命令，下方加了「检查变量」，保存时自动检查，和 Dockerfile / K8s 模版内容框是同一套交互：有问题第一次「确定」不保存、列出问题，再点一次按原样保存。变量清单按各命令执行时实际替换的来定（构建命令和模版相同；docker build 命令只认镜像相关的 11 个；docker push 命令只认 `${image}` / `${imageFullName}`；额外部署脚本、清理命令不替换任何平台变量），`$X`、`$(cmd)`、全大写的 `${X}` 等 shell 写法列为「原样保留」，不算问题。详见使用文档「6.1 步骤管理」。
+  - 只是页面上的软提示，**后端保存接口不拦**，库里已有的步骤照常运行，没有数据库迁移。
+  - 接口 `POST /api/pipeline-template/check-variables` 的 `type` 新增 `build-command`、`docker-build-command`、`docker-push-command`、`deploy-script`、`clean-command`，返回结构不变；原有的 `dockerfile` / `deployment` / `service` 行为不变。
+  - 回退换回旧镜像即可。
+
 ## 1.1.15（2026-12-04）
 
 本版有两项界面调整（菜单改名、拆分，表头折行修复），只改前端，**没有数据库迁移**，接口和权限不变。

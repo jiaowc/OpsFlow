@@ -238,12 +238,32 @@ function formatTemplateVarLines(lines) {
     return t(lines.length > 6 ? 'template.var.linesMore' : 'template.var.lines', { lines: shown });
 }
 
+/** 结构错误（YAML 格式、kind 等）：硬错误，必须改正才能保存；旧接口没有 errors 字段时为空 */
+function templateStructureErrors(result) {
+    return (result && Array.isArray(result.errors)) ? result.errors : [];
+}
+
+function renderTemplateStructureErrors(errors) {
+    return `<div class="tpl-var-check-title">${t('template.check.errorsTitle', { count: errors.length })}</div>`
+        + '<ul class="tpl-var-check-issues">' + errors.map(error => `
+            <li>
+                ${error.line ? `<button type="button" class="tpl-var-locate" data-locate-line="${escapeHtml(String(error.line))}" title="${t('template.var.locate')}">${escapeHtml(t('template.var.lines', { lines: error.line }))}</button>` : ''}
+                <span>${escapeHtml(error.message || '')}</span>
+            </li>`).join('') + '</ul>'
+        + '<div class="tpl-var-check-note">' + t('template.check.errorsNote') + '</div>';
+}
+
 function renderTemplateVarCheck(panel, result, blocking) {
+    const errors = templateStructureErrors(result);
     const issues = result.issues || [];
     const used = result.used || [];
     const passthrough = result.passthrough || [];
     const supported = result.supported || [];
     const parts = [];
+
+    if (errors.length) {
+        parts.push(renderTemplateStructureErrors(errors));
+    }
 
     if (issues.length) {
         parts.push(`<div class="tpl-var-check-title">${t('template.var.issuesTitle', { count: issues.length })}</div>`);
@@ -253,10 +273,11 @@ function renderTemplateVarCheck(panel, result, blocking) {
                 <span class="tpl-var-lines">${escapeHtml(formatTemplateVarLines(issue.lines))}</span>
                 <span>${escapeHtml(issue.message)}${issue.suggestion ? t('template.var.suggestion', { code: templateVarCode(issue.suggestion) }) : ''}</span>
             </li>`).join('') + '</ul>');
-        if (blocking) {
+        // 有结构错误时不提示「再点一次确认会保存」：结构错误改好前不能保存
+        if (blocking && !errors.length) {
             parts.push(('<div class="tpl-var-check-note">' + t('template.var.blockedNote') + '</div>'));
         }
-    } else {
+    } else if (!errors.length) {
         parts.push(`<div class="tpl-var-check-title">${used.length
             ? t('template.var.passUsed', { count: used.length })
             : t('template.var.passNone')}</div>`);
@@ -282,7 +303,7 @@ function renderTemplateVarCheck(panel, result, blocking) {
             `<li>${templateVarCode(v.name)}<span>${escapeHtml(v.description || '')}${v.condition ? `（${escapeHtml(v.condition)}）` : ''}</span></li>`).join('')}</ul></details>`);
     }
 
-    panel.className = 'tpl-var-check ' + (issues.length ? 'is-warn' : 'is-ok');
+    panel.className = 'tpl-var-check ' + (errors.length ? 'is-error' : (issues.length ? 'is-warn' : 'is-ok'));
     panel.innerHTML = parts.join('');
     panel.hidden = false;
 }
@@ -336,7 +357,8 @@ async function runTemplateVarCheckUnit(unit, root, blocking) {
 
 /**
  * 保存前检查 root 下所有非空内容的检查单元。
- * 有问题时先展示并返回 false；内容没改再点一次「确认」则放行。
+ * 变量写法有问题时先展示并返回 false；内容没改再点一次「确认」则放行。
+ * 有结构错误（result.errors）时一律返回 false，再点「确认」也会重新检查，改好前不能保存。
  */
 async function passTemplateVarChecks(root) {
     if (!root) return true;
@@ -353,9 +375,11 @@ async function passTemplateVarChecks(root) {
     }
 
     let allPassed = true;
+    let hardBlocked = false;
     let firstFailedPanel = null;
     for (const unit of units) {
         const result = await runTemplateVarCheckUnit(unit, root, true);
+        if (templateStructureErrors(result).length) hardBlocked = true;
         if (!(result && result.passed)) {
             allPassed = false;
             if (!firstFailedPanel) {
@@ -364,7 +388,7 @@ async function passTemplateVarChecks(root) {
         }
     }
     if (allPassed) return true;
-    root._tplVarAck = { content: fingerprint, at: Date.now() };
+    root._tplVarAck = hardBlocked ? null : { content: fingerprint, at: Date.now() };
     if (firstFailedPanel) firstFailedPanel.scrollIntoView({ block: 'nearest' });
     return false;
 }
@@ -388,6 +412,18 @@ function locateInTemplateContent(textarea, text) {
     textarea.scrollTop = Math.max(0, (line - 3) * lineHeight);
 }
 
+/** 在 textarea 里选中第 line 行（从 1 开始） */
+function locateLineInTemplateContent(textarea, line) {
+    if (!textarea || !(line > 0)) return;
+    const lines = textarea.value.split('\n');
+    if (line > lines.length) return;
+    const start = lines.slice(0, line - 1).reduce((sum, text) => sum + text.length + 1, 0);
+    textarea.focus();
+    textarea.setSelectionRange(start, start + lines[line - 1].length);
+    const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 20;
+    textarea.scrollTop = Math.max(0, (line - 4) * lineHeight);
+}
+
 /** 给 root 下尚未绑定的检查单元接上按钮、定位、过期标记 */
 function wireTemplateVarChecks(root) {
     if (!root) return;
@@ -408,6 +444,11 @@ function wireTemplateVarChecks(root) {
             }
         });
         panel.addEventListener('click', (e) => {
+            const lineTarget = e.target.closest('[data-locate-line]');
+            if (lineTarget) {
+                locateLineInTemplateContent(textarea, parseInt(lineTarget.getAttribute('data-locate-line'), 10));
+                return;
+            }
             const target = e.target.closest('[data-locate]');
             if (target) locateInTemplateContent(textarea, target.getAttribute('data-locate'));
         });

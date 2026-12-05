@@ -9,6 +9,7 @@ import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.common.util.RequiredFields;
 import com.opsflow.dao.mapper.PipelineStepDefMapper;
 import com.opsflow.dao.model.PipelineStepDef;
+import com.opsflow.integration.pipeline.PipelineTemplateStructureChecker;
 import com.opsflow.service.PipelineStepDefService;
 import com.opsflow.service.reference.ResourceDeletionGuard;
 import com.opsflow.spi.ResourceReferenceChecker;
@@ -111,6 +112,7 @@ public class PipelineStepDefServiceImpl implements PipelineStepDefService {
         if (request.getTimeoutSeconds() != null && request.getTimeoutSeconds() < 1) {
             throw new BusinessException("超时时间不能小于1秒");
         }
+        checkTemplateContent(request.getContentConfig());
         String[][] required = REQUIRED_CONTENT.get(request.getStepType());
         if (required != null) {
             Map<String, String> content = request.getContentConfig();
@@ -119,6 +121,16 @@ public class PipelineStepDefServiceImpl implements PipelineStepDefService {
                     throw new BusinessException(item[1] + "不能为空");
                 }
             }
+        }
+    }
+
+    /**
+     * 步骤里自带的模版正文和模版管理一样做结构检查，写错了直接拒绝。
+     */
+    private void checkTemplateContent(Map<String, String> content) {
+        String reason = PipelineTemplateStructureChecker.rejectReasonForStepContent(content);
+        if (reason != null) {
+            throw new BusinessException(reason);
         }
     }
 
