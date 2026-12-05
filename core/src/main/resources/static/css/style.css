@@ -55,6 +55,8 @@
     --bg-muted: #f3f4f6;
     --bg-sidebar: #d9defa;
     --bg-sidebar-border: #c0c7f0;
+    /* 侧栏宽度：控制台左上角品牌区与侧栏同宽 */
+    --sidebar-width: clamp(208px, 16vw, 240px);
 
     /* 圆角：标签 / 控件 / 卡片 / 胶囊 */
     --radius-sm: 4px;
@@ -391,7 +393,7 @@ body.error-page {
 
 .dashboard-header {
     background: var(--bg-card);
-    padding: 0 24px;
+    padding: 0 24px 0 0;
     height: 56px;
     display: flex;
     align-items: center;
@@ -613,8 +615,8 @@ body.error-page {
 
 /* 左侧菜单：浅紫品牌区（默认主题固定） */
 .sidebar {
-    width: clamp(208px, 16vw, 240px);
-    flex: 0 0 clamp(208px, 16vw, 240px);
+    width: var(--sidebar-width);
+    flex: 0 0 var(--sidebar-width);
     background: linear-gradient(180deg, var(--sidebar-top) 0%, var(--bg-sidebar) 48%, var(--sidebar-bottom) 100%);
     border-right: 1px solid var(--bg-sidebar-border);
     overflow: hidden;
@@ -1942,7 +1944,7 @@ td .btn-success {
     font-weight: 600;
 }
 
-/* 运行实例弹窗已改为 showModal(..., { size: 'full' })；这条兼容旧版脚本，保留一个版本后删除 */
+/* 运行实例弹窗靠这条规则加宽到 1180（内置弹窗不传 showModal 的 size，样式同 1.1.16）；不要删除 */
 .modal:has(.instance-view) {
     width: min(1180px, 95vw);
     max-width: 95vw;
@@ -2641,6 +2643,14 @@ td .btn-success {
     gap: 10px;
     padding-top: 16px;
     border-top: 1px solid var(--border);
+}
+
+/* 弹窗里内容很长的表单自己滚动：高度留出弹窗标题和按钮栏（约 180px），弹窗本身不再滚动，「确认」始终可见。
+   .modal-form-scroll 是公共类；.tpl-form（模版管理变量检查表单）保留兼容 */
+.tpl-form,
+.modal-form-scroll {
+    max-height: calc(90vh - 184px);
+    overflow-y: auto;
 }
 
 /* 系统设置标签页 */
@@ -3849,6 +3859,52 @@ td .btn-success {
     min-width: 0;
 }
 
+/* 控制台品牌区并入侧栏：和侧栏同宽、侧栏顶部底色，盖住顶栏底边改用侧栏边框色，侧栏从顶到底连成一条；白色顶栏只留右侧 */
+.dashboard-header .brand-header-dashboard {
+    flex: 0 0 var(--sidebar-width);
+    width: var(--sidebar-width);
+    align-self: stretch;
+    gap: 10px;
+    padding: 0 20px;
+    margin-bottom: -1px;
+    background: var(--sidebar-top);
+    border-right: 1px solid var(--bg-sidebar-border);
+    border-bottom: 1px solid var(--bg-sidebar-border);
+}
+
+/* 流水线图标：品牌色圆角方块，三个阶段节点连线，最后一个实心 */
+.brand-mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--primary);
+    color: var(--primary);
+}
+
+.brand-mark[hidden] {
+    display: none;
+}
+
+/* 字标 OpsFlow：Flow 用品牌色；企业版自定义标题同样字号，过长省略号不折行 */
+.brand-header .brand-wordmark {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+    color: var(--text-1);
+}
+
+.brand-wordmark-accent {
+    color: var(--primary);
+}
+
 .brand-logo {
     object-fit: contain;
     display: block;
@@ -3864,13 +3920,10 @@ td .btn-success {
 }
 
 .brand-logo-header {
-    max-height: 36px;
-    max-width: 160px;
-}
-
-.brand-header-dashboard .brand-text-with-logo {
-    font-size: 18px !important;
-    font-weight: 600;
+    flex: none;
+    height: 28px;
+    width: auto;
+    max-width: 120px;
 }
 
 /* 语言切换（登录页 / 顶栏） */
@@ -3972,11 +4025,7 @@ td .btn-success {
 /* ============================================
    模版管理：变量检查结果
    ============================================ */
-/* 表单自己滚动，高度留出弹窗标题和按钮栏（约 180px），检查结果展开后「确认」仍然可见 */
-.tpl-form {
-    max-height: calc(90vh - 184px);
-    overflow-y: auto;
-}
+/* 表单滚动用公共类 .modal-form-scroll（.tpl-form 同一条规则），见弹窗公共样式 */
 
 .tpl-var-check-bar {
     display: flex;

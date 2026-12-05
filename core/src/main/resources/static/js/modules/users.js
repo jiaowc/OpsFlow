@@ -316,7 +316,7 @@ async function showAddUserModal() {
     }
     
     const content = `
-        <form id="addUserForm" class="form-grid">
+        <form id="addUserForm">
             <div class="form-item">
                 <label>${t('users.form.username')}${REQUIRED_MARK}</label>
                 <input type="text" name="username" placeholder="${t('users.form.usernamePlaceholder')}" required>
@@ -343,14 +343,14 @@ async function showAddUserModal() {
                 <select name="source">${renderUserSourceOptions('local')}</select>
                 <small style="color:#6b7280;">${t('users.form.sourceHint')}</small>
             </div>
-            <div class="form-item span-all">
+            <div class="form-item">
+                <label>${t('users.form.roles')}</label>
+                ${renderCheckboxList(roles, 'roleIds', [], r => escapeHtml(r.name || r.code || String(r.id)), ROLE_GRANT_OPTIONS)}
+            </div>
+            <div class="form-item">
                 <label style="display: flex; align-items: center; gap: 8px;">
                     <input type="checkbox" name="status" checked> ${t('common.enabled')}
                 </label>
-            </div>
-            <div class="form-item span-all">
-                <label>${t('users.form.roles')}</label>
-                ${renderCheckboxList(roles, 'roleIds', [], r => escapeHtml(r.name || r.code || String(r.id)), ROLE_GRANT_OPTIONS)}
             </div>
         </form>
     `;
@@ -390,7 +390,7 @@ async function showAddUserModal() {
         } catch (error) {
             notify((t('common.createFailed') + ': ') + error.message);
         }
-    }, { size: 'md' });
+    });
 }
 
 // 编辑用户
@@ -415,7 +415,7 @@ async function editUser(id) {
         }
         
         const content = `
-            <form id="editUserForm" class="form-grid">
+            <form id="editUserForm">
                 <div class="form-item">
                     <label>${t('users.form.username')}${REQUIRED_MARK}</label>
                     <input type="text" name="username" value="${escapeHtml(user.username || '')}" required>
@@ -441,14 +441,14 @@ async function editUser(id) {
                     <label>${t('users.form.source')}</label>
                     <select name="source">${renderUserSourceOptions(user.source || 'local')}</select>
                 </div>
-                <div class="form-item span-all">
+                <div class="form-item">
+                    <label>${t('users.form.roles')}</label>
+                    ${renderCheckboxList(roles, 'roleIds', user.roleIds || [], r => escapeHtml(r.name || r.code || String(r.id)), ROLE_GRANT_OPTIONS)}
+                </div>
+                <div class="form-item">
                     <label style="display: flex; align-items: center; gap: 8px;">
                         <input type="checkbox" name="status" ${user.status === 1 ? 'checked' : ''}> ${t('common.enabled')}
                     </label>
-                </div>
-                <div class="form-item span-all">
-                    <label>${t('users.form.roles')}</label>
-                    ${renderCheckboxList(roles, 'roleIds', user.roleIds || [], r => escapeHtml(r.name || r.code || String(r.id)), ROLE_GRANT_OPTIONS)}
                 </div>
             </form>
         `;
@@ -492,7 +492,7 @@ async function editUser(id) {
             } catch (error) {
                 notify((t('common.updatedFailed') + ': ') + error.message);
             }
-        }, { size: 'md' });
+        });
     } catch (error) {
         notify((t('users.msg.detailFailed') + ': ') + error.message);
     }
@@ -579,15 +579,13 @@ async function showAddRoleModal() {
     
     const content = `
         <form id="addRoleForm">
-            <div class="form-grid">
-                <div class="form-item">
-                    <label>${t('users.role.name')}${REQUIRED_MARK}</label>
-                    <input type="text" name="name" placeholder="${t('users.role.namePlaceholder')}" required>
-                </div>
-                <div class="form-item">
-                    <label>${t('users.role.code')}${REQUIRED_MARK}</label>
-                    <input type="text" name="code" placeholder="${t('users.role.codePlaceholder')}" required>
-                </div>
+            <div class="form-item">
+                <label>${t('users.role.name')}${REQUIRED_MARK}</label>
+                <input type="text" name="name" placeholder="${t('users.role.namePlaceholder')}" required>
+            </div>
+            <div class="form-item">
+                <label>${t('users.role.code')}${REQUIRED_MARK}</label>
+                <input type="text" name="code" placeholder="${t('users.role.codePlaceholder')}" required>
             </div>
             <div class="form-item">
                 <label>${t('common.description')}</label>
@@ -663,15 +661,13 @@ async function editRole(id) {
         
         const content = `
             <form id="editRoleForm">
-                <div class="form-grid">
-                    <div class="form-item">
-                        <label>${t('users.role.name')}${REQUIRED_MARK}</label>
-                        <input type="text" name="name" value="${escapeHtml(role.name || '')}" required>
-                    </div>
-                    <div class="form-item">
-                        <label>${t('users.role.code')}${REQUIRED_MARK}</label>
-                        <input type="text" name="code" value="${escapeHtml(role.code || '')}" required>
-                    </div>
+                <div class="form-item">
+                    <label>${t('users.role.name')}${REQUIRED_MARK}</label>
+                    <input type="text" name="name" value="${escapeHtml(role.name || '')}" required>
+                </div>
+                <div class="form-item">
+                    <label>${t('users.role.code')}${REQUIRED_MARK}</label>
+                    <input type="text" name="code" value="${escapeHtml(role.code || '')}" required>
                 </div>
                 <div class="form-item">
                     <label>${t('common.description')}</label>
@@ -872,7 +868,7 @@ async function showAddPermissionModal() {
         } catch (error) {
             notify((t('common.createFailed') + ': ') + error.message);
         }
-    }, { size: 'sm' });
+    });
 }
 
 // 编辑权限
@@ -964,7 +960,7 @@ async function editPermission(id) {
             } catch (error) {
                 notify((t('common.updatedFailed') + ': ') + error.message);
             }
-        }, { size: 'sm' });
+        });
     } catch (error) {
         notify((t('users.permission.detailFailed') + ': ') + error.message);
     }

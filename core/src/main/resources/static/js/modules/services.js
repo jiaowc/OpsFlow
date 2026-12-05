@@ -136,11 +136,7 @@ function getSelectedServiceComponentUrl() {
     return option ? (option.getAttribute('data-url') || '') : '';
 }
 
-/**
- * 服务表单字段，两列排（外层 form 加 .form-grid）：项目｜名称、类型｜端口、组件｜负责人、（编辑时）状态，仓库路径占整行。
- * withStatus：编辑时带「状态」。
- */
-function buildServiceFormFields(service, withStatus) {
+function buildServiceFormFields(service) {
     service = service || {};
     const repoPathValue = service.gitRepoPath || service.gitRepo || '';
     return `
@@ -176,28 +172,20 @@ function buildServiceFormFields(service, withStatus) {
             <small style="color:#6b7280;">${t('services.form.componentHint')}</small>
         </div>
         <div class="form-item">
-            <label>${t('services.form.owner')}</label>
-            <select name="ownerUserId" id="serviceOwnerSelect"
-                    data-original="${service.ownerUserId != null ? escapeHtml(service.ownerUserId) : ''}">
-                <option value="">${t('common.loading')}</option>
-            </select>
-            <small style="color:#6b7280;">${t('services.form.ownerHint')}</small>
-        </div>
-        ${withStatus ? `
-        <div class="form-item">
-            <label>${t('common.status')}</label>
-            <select name="status">
-                <option value="1" ${service.status === 1 ? 'selected' : ''}>${t('common.enabled')}</option>
-                <option value="0" ${service.status === 0 ? 'selected' : ''}>${t('common.disabled')}</option>
-            </select>
-        </div>` : ''}
-        <div class="form-item span-all">
             <label>${t('services.form.repo')}${REQUIRED_MARK}</label>
             <input type="text" name="gitRepoPath" id="serviceRepoPathInput"
                    value="${escapeHtml(repoPathValue)}"
                    placeholder="${t('services.form.repoPlaceholder')}"
                    required>
             <small style="color:#6b7280;">${t('services.form.repoHint')}</small>
+        </div>
+        <div class="form-item">
+            <label>${t('services.form.owner')}</label>
+            <select name="ownerUserId" id="serviceOwnerSelect"
+                    data-original="${service.ownerUserId != null ? escapeHtml(service.ownerUserId) : ''}">
+                <option value="">${t('common.loading')}</option>
+            </select>
+            <small style="color:#6b7280;">${t('services.form.ownerHint')}</small>
         </div>
     `;
 }
@@ -436,7 +424,7 @@ function paintServiceTable(services, fromFilter) {
 
 function showCreateServiceModal() {
     const content = `
-        <form id="createServiceForm" class="form-grid">
+        <form id="createServiceForm">
             ${buildServiceFormFields()}
         </form>
     `;
@@ -464,7 +452,7 @@ function showCreateServiceModal() {
         } catch (error) {
             notify((t('common.createFailed') + ': ') + error.message);
         }
-    }, { size: 'md' });
+    });
 
     setTimeout(() => initServiceGitForm(), 50);
 }
@@ -483,8 +471,15 @@ async function editService(id) {
         }
 
         const content = `
-            <form id="editServiceForm" class="form-grid">
-                ${buildServiceFormFields(service, true)}
+            <form id="editServiceForm">
+                ${buildServiceFormFields(service)}
+                <div class="form-item">
+                    <label>${t('common.status')}</label>
+                    <select name="status">
+                        <option value="1" ${service.status === 1 ? 'selected' : ''}>${t('common.enabled')}</option>
+                        <option value="0" ${service.status === 0 ? 'selected' : ''}>${t('common.disabled')}</option>
+                    </select>
+                </div>
             </form>
         `;
 
@@ -513,7 +508,7 @@ async function editService(id) {
             } catch (error) {
                 notify((t('common.updateFailed') + ': ') + error.message);
             }
-        }, { size: 'md' });
+        });
 
         setTimeout(() => initServiceGitForm(service), 50);
     } catch (error) {

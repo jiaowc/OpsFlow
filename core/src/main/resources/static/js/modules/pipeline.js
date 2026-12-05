@@ -755,7 +755,7 @@ async function showCreatePipelineViewModal() {
                 <label>${t('pipeline.view.name')}${REQUIRED_MARK}</label>
                 <input type="text" name="name" placeholder="${t('pipeline.view.namePlaceholder')}" required>
             </div>
-            <div class="form-item field-md">
+            <div class="form-item">
                 <label>${t('pipeline.view.linkedEnv')}${REQUIRED_MARK}</label>
                 <select name="envId" required>${renderPipelineViewEnvOptions(envs)}</select>
                 <small style="color:var(--text-3);">${t('pipeline.view.envHint')}</small>
@@ -808,7 +808,7 @@ async function showCreatePipelineViewModal() {
         } catch (e) {
             notify((t('common.createFailed') + ': ') + e.message);
         }
-    }, { size: 'md' });
+    });
 }
 window.showCreatePipelineViewModal = showCreatePipelineViewModal;
 
@@ -833,7 +833,7 @@ async function showEditPipelineViewModal(viewId) {
                     <label>${t('pipeline.view.name')}${REQUIRED_MARK}</label>
                     <input type="text" name="name" value="${escapeHtml(view.name || '')}" required>
                 </div>
-                <div class="form-item field-md">
+                <div class="form-item">
                     <label>${t('pipeline.view.linkedEnv')}${REQUIRED_MARK}</label>
                     <select name="envId" required>${renderPipelineViewEnvOptions(envs, view.envId)}</select>
                 </div>
@@ -879,7 +879,7 @@ async function showEditPipelineViewModal(viewId) {
             } catch (e) {
                 notify((t('common.updatedFailed') + ': ') + e.message);
             }
-        }, { size: 'md' });
+        });
     } catch (e) {
         notify((t('common.loadFailed') + ': ') + e.message);
     }
@@ -1850,7 +1850,7 @@ async function openPipelineTaskModal(jobId) {
     const defaultGitType = editingJob?.gitType || 'branch';
     const formId = isEdit ? 'editPipelineTaskForm' : 'createPipelineTaskForm';
     const content = `
-        <form id="${formId}" class="form-grid cols-narrow-first">
+        <form id="${formId}" class="modal-form-scroll">
             ${isEdit ? `<input type="hidden" name="jobId" value="${editingJob.id}">` : ''}
             <div class="form-item">
                 <label>${t('pipeline.form.env')}${REQUIRED_MARK}</label>
@@ -1882,7 +1882,7 @@ async function openPipelineTaskModal(jobId) {
                     </select>
                 </div>
             </div>
-            <div class="form-item span-all">
+            <div class="form-item">
                 <label>${t('pipeline.form.template')}${REQUIRED_MARK}</label>
                 <select name="pipelineTemplateId" required>
                     ${enabledPipelines.map(p => `
@@ -1911,7 +1911,7 @@ async function openPipelineTaskModal(jobId) {
                 </div>
                 <small id="pipelineTaskRefHint" style="color:var(--text-3);display:block;margin-top:4px;">${t('pipeline.ref.hint', { type: escapeHtml(getPipelineGitTypeLabel(defaultGitType)) })}</small>
             </div>
-            <div class="form-item span-all">
+            <div class="form-item">
                 <label style="display: flex; align-items: center; gap: 8px;">
                     <input type="checkbox" name="webhookEnabled" data-original="${isEdit && editingJob?.webhookEnabled ? "1" : "0"}" ${isEdit && editingJob?.webhookEnabled ? "checked" : ""}> ${t('pipeline.webhook.label')}
                 </label>
@@ -1921,7 +1921,7 @@ async function openPipelineTaskModal(jobId) {
     `;
 
     window.showModal(isEdit ? t('pipeline.form.editTitle') : t('pipeline.form.createTitle'), content,
-        isEdit ? submitEditPipelineTask : submitCreatePipelineTask, { size: 'md' });
+        isEdit ? submitEditPipelineTask : submitCreatePipelineTask);
 
     setTimeout(() => {
         bindPipelineTaskFormSuggest(formId);

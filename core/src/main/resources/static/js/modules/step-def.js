@@ -503,8 +503,8 @@ function showCreateStepDefModal() {
     }
     const stepTypeOptions = Object.entries(stepTypeLabels()).map(([k, v]) => `<option value="${escapeHtml(k)}">${escapeHtml(v)}</option>`).join('');
     const content = `
-        <form id="createStepDefForm" class="tpl-form form-grid">
-            <div class="form-item span-all"><label>${t('stepdef.form.name')}${REQUIRED_MARK}</label><input type="text" name="name" placeholder="${t('stepdef.form.namePlaceholder')}" required></div>
+        <form id="createStepDefForm" class="tpl-form">
+            <div class="form-item"><label>${t('stepdef.form.name')}${REQUIRED_MARK}</label><input type="text" name="name" placeholder="${t('stepdef.form.namePlaceholder')}" required></div>
             <div class="form-item">
                 <label>${t('stepdef.form.type')}${REQUIRED_MARK}</label>
                 <select name="stepType" required onchange="onStepDefTypeChange(this)">
@@ -518,6 +518,7 @@ function showCreateStepDefModal() {
                     <option value="cd">${t('stepdef.phase.cd')}</option>
                 </select>
             </div>
+            <div class="form-item"><label>${t('common.description')}</label><textarea name="description" rows="2"></textarea></div>
             <div class="form-item">
                 <label>${t('stepdef.form.timeout')}${REQUIRED_MARK}</label>
                 <input type="number" name="timeoutSeconds" value="60" min="1" placeholder="${t('stepdef.form.timeoutPlaceholder')}" required>
@@ -529,8 +530,7 @@ function showCreateStepDefModal() {
                     <option value="0">${t('common.disabled')}</option>
                 </select>
             </div>
-            <div class="form-item span-all"><label>${t('common.description')}</label><textarea name="description" rows="2"></textarea></div>
-            <div class="span-all" style="border-top:1px solid var(--border);padding-top:12px;margin-top:8px;">
+            <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:8px;">
                 <h4 style="margin:0 0 12px 0;">${t('stepdef.content.title')}</h4>
                 <div id="stepDefContentFields"><div style="color:var(--text-3);font-size:13px;">${t('stepdef.content.selectTypeFirst')}</div></div>
             </div>
@@ -562,7 +562,7 @@ function showCreateStepDefModal() {
         } catch (e) {
             notify((t('common.createFailed') + ': ') + e.message);
         }
-    }, { size: 'md' });
+    });
     wireStepTemplateVarChecks(document.getElementById('createStepDefForm'));
 }
 window.showCreateStepDefModal = showCreateStepDefModal;
@@ -594,8 +594,8 @@ async function editStepDef(id) {
         const stepTypeOptions = Object.entries(stepTypeLabels()).map(([k, v]) =>
             `<option value="${escapeHtml(k)}" ${def.stepType === k ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('');
         const content = `
-            <form id="editStepDefForm" class="tpl-form form-grid">
-                <div class="form-item span-all"><label>${t('stepdef.form.name')}${REQUIRED_MARK}</label><input type="text" name="name" value="${escapeHtml(def.name || '')}" required></div>
+            <form id="editStepDefForm" class="tpl-form">
+                <div class="form-item"><label>${t('stepdef.form.name')}${REQUIRED_MARK}</label><input type="text" name="name" value="${escapeHtml(def.name || '')}" required></div>
                 <div class="form-item">
                     <label>${t('stepdef.form.type')}${REQUIRED_MARK}</label>
                     <select name="stepType" required onchange="onStepDefTypeChange(this)">
@@ -609,6 +609,7 @@ async function editStepDef(id) {
                         <option value="cd" ${def.phase === 'cd' ? 'selected' : ''}>${t('stepdef.phase.cd')}</option>
                     </select>
                 </div>
+                <div class="form-item"><label>${t('common.description')}</label><textarea name="description" rows="2">${escapeHtml(def.description || '')}</textarea></div>
                 <div class="form-item">
                 <label>${t('stepdef.form.timeout')}${REQUIRED_MARK}</label>
                 <input type="number" name="timeoutSeconds" value="${def.timeoutSeconds != null ? def.timeoutSeconds : 60}" min="1" required>
@@ -620,8 +621,7 @@ async function editStepDef(id) {
                         <option value="0" ${def.status === 0 ? 'selected' : ''}>${t('common.disabled')}</option>
                     </select>
                 </div>
-                <div class="form-item span-all"><label>${t('common.description')}</label><textarea name="description" rows="2">${escapeHtml(def.description || '')}</textarea></div>
-                <div class="span-all" style="border-top:1px solid var(--border);padding-top:12px;margin-top:8px;">
+                <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:8px;">
                     <h4 style="margin:0 0 12px 0;">${t('stepdef.content.title')}</h4>
                     <div id="stepDefContentFields">${await buildStepContentFieldsHtml(def.stepType, contentConfig)}</div>
                 </div>
@@ -649,7 +649,7 @@ async function editStepDef(id) {
             } catch (e) {
                 notify((t('common.updatedFailed') + ': ') + e.message);
             }
-        }, { size: 'md' });
+        });
         wireStepTemplateVarChecks(document.getElementById('editStepDefForm'));
     } catch (e) {
         notify((t('common.loadFailed') + ': ') + e.message);
@@ -750,7 +750,7 @@ async function buildPipelineStepOverrideHtml(stepId, stepType, overrides, timeou
                 <strong style="font-size:12px;color:#334155;">${t('stepdef.override.title')}</strong>
                 <span style="font-size:11px;color:#64748b;">${t('stepdef.override.hint')}</span>
             </div>
-            <div class="form-item field-xs" style="margin:0 0 8px;">
+            <div class="form-item" style="margin:0 0 8px;">
                 <label style="font-size:12px;">${t('stepdef.override.timeout')}</label>
                 <input type="number" name="override_timeout_${escapeHtml(stepId)}" min="1"
                        value="${escapeHtml(timeoutOverride != null && timeoutOverride >= 1 ? timeoutOverride : '')}"

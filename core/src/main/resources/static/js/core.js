@@ -586,7 +586,7 @@ function initSectionFromUrl() {
     if (window.location.pathname !== expectedPath) {
         history.replaceState({ section: shownSection }, '', expectedPath);
     }
-    document.title = (SECTION_TITLES[shownSection] || t('app.console')) + ' - OPSFLOW';
+    document.title = OpsFlowBrand.pageTitle(SECTION_TITLES[shownSection] || t('app.console'));
     document.documentElement.removeAttribute('data-initial-section');
 }
 
@@ -706,7 +706,7 @@ function showSection(sectionId, element, options) {
         element = document.querySelector(`.menu-item[data-section="${sectionId}"]`);
         opts.tab = '';
         history.replaceState({ section: sectionId }, '', getPathForSection(sectionId));
-        document.title = (SECTION_TITLES[sectionId] || t('app.console')) + ' - OPSFLOW';
+        document.title = OpsFlowBrand.pageTitle(SECTION_TITLES[sectionId] || t('app.console'));
         updateHistory = false;
     }
 
@@ -756,7 +756,7 @@ function showSection(sectionId, element, options) {
         } else {
             history.replaceState(state, '', url);
         }
-        document.title = (SECTION_TITLES[sectionId] || t('app.console')) + ' - OPSFLOW';
+        document.title = OpsFlowBrand.pageTitle(SECTION_TITLES[sectionId] || t('app.console'));
     }
     
     runSectionLoader(sectionId, opts.tab);
@@ -1147,7 +1147,7 @@ window.onLocaleChange = function () {
     const active = document.querySelector('.content-section.active');
     const sectionId = active ? active.id.replace(/-section$/, '') : '';
     if (sectionId) {
-        document.title = (getSectionTitle(sectionId) || 'OPSFLOW') + ' - OPSFLOW';
+        document.title = OpsFlowBrand.pageTitle(getSectionTitle(sectionId));
     }
     // 开着的通用弹窗登记了重绘回调的，按新语言重绘
     // 弹窗表单改过的不重绘（重绘会清空输入），静态文案已由上面的 applyI18n 刷新
