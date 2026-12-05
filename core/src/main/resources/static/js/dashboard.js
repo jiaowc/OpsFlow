@@ -59,8 +59,11 @@ async function loadAppVersion() {
         const info = await response.json();
         const version = info.version || 'unknown';
         const name = info.name || 'OpsFlow';
-        textEl.textContent = name + ' v' + version;
-        // 社区版用「OpsFlow 社区版 vX · AGPLv3 · 源码」代替版本号；企业版照旧只显示版本号
+        // 企业版按语言显示（打包产品名 name 不随语言变）；其他情况照旧用 name + 版本号
+        textEl.textContent = info.edition === 'enterprise'
+            ? t('app.version.enterprise', { version: 'v' + version })
+            : name + ' v' + version;
+        // 社区版用「OpsFlow 社区版 vX · AGPLv3 · 源码」代替版本号；企业版只显示上面的版本文字
         const showSource = !!window.OpsFlowSourceNotice
             && OpsFlowSourceNotice.render(document.getElementById('appSourceNotice'), info);
         textEl.hidden = showSource;

@@ -93,7 +93,7 @@ suite('菜单：CI/CD 配置与视图管理', '/__test__/core/menu-nav.html', ({
             };
         })()`);
         assert.deepStrictEqual(state, {
-            active: true, menuActive: true, path: '/pipeline-views', title: '视图管理 - OPSFLOW', rows: 1, addBtn: true
+            active: true, menuActive: true, path: '/pipeline-views', title: '视图管理 - OpsFlow', rows: 1, addBtn: true
         });
     });
 

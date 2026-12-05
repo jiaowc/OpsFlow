@@ -166,7 +166,7 @@ async function showCreateClusterModal() {
         } catch (error) {
             notify((t('common.createFailed') + ': ') + error.message);
         }
-    }, { size: 'sm' });
+    });
 }
 window.showCreateClusterModal = showCreateClusterModal;
 
@@ -197,7 +197,7 @@ async function editCluster(id) {
                     <select name="credentialId">${/* html-safe: renderKubeconfigCredentialOptions 内已转义 */ credentialOptions}</select>
                     <small style="color:#6b7280;">${t('clusters.form.kubeconfigHint')}</small>
                 </div>
-                <div class="form-item field-sm">
+                <div class="form-item">
                     <label>${t('common.status')}</label>
                     <select name="status">
                         <option value="1" ${cluster.status === 1 ? 'selected' : ''}>${t('common.enabled')}</option>
@@ -236,7 +236,7 @@ async function editCluster(id) {
             } catch (error) {
                 notify((t('common.updateFailed') + ': ') + error.message);
             }
-        }, { size: 'sm' });
+        });
     } catch (error) {
         notify((t('clusters.msg.loadFailed') + ': ') + error.message);
     }
@@ -323,7 +323,7 @@ async function showTestClusterModal(clusterId, clusterName) {
         if (pendingPassed !== null) {
             updateClusterTestButtonState(clusterId, pendingPassed);
         }
-    }, { size: 'md' });
+    });
 
     setTimeout(() => {
         const footer = document.querySelector('#modalContainer .modal-footer');

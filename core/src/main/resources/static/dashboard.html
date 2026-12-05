@@ -3,9 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OPSFLOW</title>
+    <title>OpsFlow</title>
     <link rel="stylesheet" href="/css/style.css">
     <script src="/js/i18n/i18n.js"></script>
+    <script src="/js/brand.js"></script>
     <script src="/js/source-notice.js"></script>
     <!-- 模块文案：每个模块一个文件，新增模块时在这里加一行 -->
     <script src="/js/i18n/messages/projects.js"></script>
@@ -44,7 +45,7 @@
             document.documentElement.dataset.initialSection = match.section;
             // 标签页标题首屏就按当前页面设置，不先显示「控制台」
             if (match.titleKey && window.OpsFlowI18n) {
-                document.title = window.OpsFlowI18n.t(match.titleKey) + ' - OPSFLOW';
+                document.title = window.OpsFlowBrand.pageTitle(window.OpsFlowI18n.t(match.titleKey));
             }
             var style = document.createElement('style');
             style.textContent = 'html[data-initial-section="' + match.section + '"] #' + match.section
@@ -57,9 +58,11 @@
     <div class="dashboard-container">
         <!-- 头部 -->
         <div class="dashboard-header">
+            <!-- 品牌区：宽度和侧栏一致、侧栏顶部底色；流水线图标（企业版有自定义 Logo 时隐藏）、Logo 位、字标（品牌名不翻译，不加 data-i18n） -->
             <div class="brand-header brand-header-dashboard">
+                <span class="brand-mark" data-brand-mark aria-hidden="true"><svg viewBox="0 0 20 20" width="20" height="20" fill="none"><path d="M4 10h12" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="4" cy="10" r="2.6" fill="currentColor" stroke="#fff" stroke-width="1.8"/><circle cx="10" cy="10" r="2.6" fill="currentColor" stroke="#fff" stroke-width="1.8"/><circle cx="16" cy="10" r="3.2" fill="#fff"/></svg></span>
                 <img data-brand-logo class="brand-logo brand-logo-header" alt="" hidden>
-                <h1 data-brand-text data-i18n="app.name">OPSFLOW</h1>
+                <h1 data-brand-text class="brand-wordmark">Ops<span class="brand-wordmark-accent">Flow</span></h1>
             </div>
             <div class="user-info">
                 <label class="locale-switcher" data-i18n-title="header.language" title="语言">

@@ -467,7 +467,7 @@ function buildTemplateFormHtml(type, data, sources) {
     data = data || {};
     // sources 只在新建时传入：可作为起点的同类型模版
     const sourceField = sources ? `
-        <div class="form-item field-md">
+        <div class="form-item">
             <label>${t('template.form.basedOn')}</label>
             <select name="templateSource">
                 ${sources.map(t => `<option value="${t.id}" ${data.sourceId === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
@@ -476,24 +476,21 @@ function buildTemplateFormHtml(type, data, sources) {
             <small style="color:var(--text-3);">${t('template.form.basedOnHint')}</small>
         </div>
     ` : '';
-    // 名称｜状态并排，描述占整行
     const commonFields = sourceField + `
-        <div class="form-grid">
-            <div class="form-item">
-                <label>${t('template.form.name')}${REQUIRED_MARK}</label>
-                <input type="text" name="name" value="${escapeHtml(data.name || '')}" placeholder="${t('template.form.namePlaceholder')}" required>
-            </div>
-            <div class="form-item">
-                <label>${t('common.status')}</label>
-                <select name="status">
-                    <option value="1" ${data.status !== 0 ? 'selected' : ''}>${t('common.enabled')}</option>
-                    <option value="0" ${data.status === 0 ? 'selected' : ''}>${t('common.disabled')}</option>
-                </select>
-            </div>
+        <div class="form-item">
+            <label>${t('template.form.name')}${REQUIRED_MARK}</label>
+            <input type="text" name="name" value="${escapeHtml(data.name || '')}" placeholder="${t('template.form.namePlaceholder')}" required>
         </div>
         <div class="form-item">
             <label>${t('common.description')}</label>
             <textarea name="description" rows="2" placeholder="${t('template.form.descriptionPlaceholder')}">${escapeHtml(data.description || '')}</textarea>
+        </div>
+        <div class="form-item">
+            <label>${t('common.status')}</label>
+            <select name="status">
+                <option value="1" ${data.status !== 0 ? 'selected' : ''}>${t('common.enabled')}</option>
+                <option value="0" ${data.status === 0 ? 'selected' : ''}>${t('common.disabled')}</option>
+            </select>
         </div>
     `;
 

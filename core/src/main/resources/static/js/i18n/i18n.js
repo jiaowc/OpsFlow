@@ -13,9 +13,9 @@
 
     var messages = {
         zh: {
-            'app.name': 'OPSFLOW',
-            'app.consoleTitle': '控制台 - OPSFLOW',
-            'login.title': 'OPSFLOW',
+            'app.name': 'OpsFlow',
+            'app.consoleTitle': '控制台 - OpsFlow',
+            'login.title': 'OpsFlow',
             'login.lead.line1': '从代码提交到上线，',
             'login.lead.line2': '一条流水线走完。',
             'login.leadSub': '构建、部署和发布记录集中在一处，每一步都能追溯。',
@@ -67,6 +67,7 @@
             'app.version.artifact': '产物：{artifact}',
             'app.version.current': '当前版本 {version}',
             'app.source.notice': 'OpsFlow 社区版 {version} · AGPLv3',
+            'app.version.enterprise': 'OpsFlow 企业版 {version}',
             'app.source.link': '源码',
 
             'header.changePassword': '修改密码',
@@ -189,9 +190,9 @@
             'error.page.back': '返回上一页',
         },
         en: {
-            'app.name': 'OPSFLOW',
-            'app.consoleTitle': 'Console - OPSFLOW',
-            'login.title': 'OPSFLOW',
+            'app.name': 'OpsFlow',
+            'app.consoleTitle': 'Console - OpsFlow',
+            'login.title': 'OpsFlow',
             'login.lead.line1': 'From commit to release,',
             'login.lead.line2': 'one pipeline all the way.',
             'login.leadSub': 'Builds, deployments and release history in one place, every step traceable.',
@@ -242,6 +243,7 @@
             'app.version.artifact': 'Artifact: {artifact}',
             'app.version.current': 'Version {version}',
             'app.source.notice': 'OpsFlow Community Edition {version} · AGPLv3',
+            'app.version.enterprise': 'OpsFlow Enterprise {version}',
             'app.source.link': 'Source code',
 
             'header.changePassword': 'Change password',

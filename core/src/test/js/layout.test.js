@@ -109,7 +109,7 @@ suite('列表与页面样式', '/__test__/core/layout.html', ({ test }) => {
             const inline = Array.from(doc.querySelectorAll('head script:not([src])')).map(s => s.textContent).join('\\n');
             return { title: doc.title, usesTitleKey: /match\\.titleKey/.test(inline) && /document\\.title/.test(inline) };
         })()`);
-        assert.deepStrictEqual(src, { title: 'OPSFLOW', usesTitleKey: true });
+        assert.deepStrictEqual(src, { title: 'OpsFlow', usesTitleKey: true });
     });
 
     test('UE-21：上线任务、审计页的搜索框和其他列表一样宽（240px）', async page => {
