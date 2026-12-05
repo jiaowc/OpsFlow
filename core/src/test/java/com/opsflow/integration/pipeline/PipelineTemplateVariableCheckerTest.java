@@ -330,7 +330,7 @@ class PipelineTemplateVariableCheckerTest {
     }
 
     /** 还原 mysqldump 写出的字符串字面量里的转义 */
-    private static String unescapeMysqlString(String literal) {
+    static String unescapeMysqlString(String literal) {
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < literal.length(); i++) {
             char c = literal.charAt(i);
@@ -350,7 +350,7 @@ class PipelineTemplateVariableCheckerTest {
         return out.toString();
     }
 
-    private static String readResource(String path) throws Exception {
+    static String readResource(String path) throws Exception {
         try (InputStream in = PipelineTemplateVariableCheckerTest.class.getResourceAsStream(path)) {
             assertNotNull(in, "找不到资源 " + path);
             ByteArrayOutputStream out = new ByteArrayOutputStream();

@@ -5,7 +5,9 @@ import com.opsflow.api.dto.PipelineTemplateDTO;
 import com.opsflow.api.dto.TemplateVariableCheckDTO;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.common.exception.NotFoundException;
+import com.opsflow.integration.pipeline.PipelineTemplateStructureChecker;
 import com.opsflow.integration.pipeline.PipelineTemplateVariableChecker;
+import com.opsflow.integration.pipeline.StepCommandVariables;
 import com.opsflow.dao.mapper.PipelineTemplateMapper;
 import com.opsflow.dao.model.PipelineTemplate;
 import com.opsflow.service.PipelineTemplateService;
@@ -16,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -94,10 +97,16 @@ public class PipelineTemplateServiceImpl implements PipelineTemplateService {
     @Override
     public TemplateVariableCheckDTO checkVariables(PipelineTemplateDTO request) {
         if (request == null || request.getType() == null
-                || !SUPPORTED_TYPES.contains(request.getType().trim().toLowerCase())) {
+                || !(SUPPORTED_TYPES.contains(request.getType().trim().toLowerCase())
+                        || StepCommandVariables.isCommandType(request.getType().trim().toLowerCase()))) {
             throw new BusinessException("模版类型无效");
         }
-        return PipelineTemplateVariableChecker.check(request.getType(), request.getContent());
+        TemplateVariableCheckDTO result = PipelineTemplateVariableChecker.check(request.getType(), request.getContent());
+        // 结构错误是硬错误：和变量写法提示一起返回，blocked 告诉前端不能确认后跳过
+        result.setErrors(new ArrayList<>(PipelineTemplateStructureChecker.check(request.getType(), request.getContent())));
+        result.setBlocked(!result.getErrors().isEmpty());
+        result.setPassed(result.isPassed() && !result.isBlocked());
+        return result;
     }
 
     private void validate(PipelineTemplateDTO request) {
@@ -116,6 +125,11 @@ public class PipelineTemplateServiceImpl implements PipelineTemplateService {
         }
         if ("service".equals(type) && (request.getServiceType() == null || request.getServiceType().trim().isEmpty())) {
             throw new BusinessException("Service 模版需选择服务类型");
+        }
+        // 结构写错了部署一定失败，保存时直接拒绝（只在新建、编辑时检查，库里已有的模版不受影响）
+        String structureError = PipelineTemplateStructureChecker.rejectReason(type, request.getContent());
+        if (structureError != null) {
+            throw new BusinessException(structureError);
         }
         if (request.getBaseImage() != null) {
             request.setBaseImage(request.getBaseImage().trim());

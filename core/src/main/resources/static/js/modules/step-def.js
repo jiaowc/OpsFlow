@@ -245,11 +245,19 @@ function renderStepDefList(defs) {
     }).join('');
 }
 
-/** 步骤内容框 → 模版类型；挂上模版管理同一套变量检查 */
+/**
+ * 步骤内容框 → 检查类型；挂上模版管理同一套变量检查。
+ * 命令字段的类型对应后端 StepCommandVariables（各命令执行时实际替换的变量不同）。
+ */
 const STEP_CONTENT_TEMPLATE_TYPE = {
     dockerfileContent: 'dockerfile',
     deploymentTemplateContent: 'deployment',
-    serviceTemplateContent: 'service'
+    serviceTemplateContent: 'service',
+    buildCommand: 'build-command',
+    dockerBuildCommand: 'docker-build-command',
+    dockerPushCommand: 'docker-push-command',
+    deployScript: 'deploy-script',
+    cleanCommand: 'clean-command'
 };
 
 function appendTemplateVarCheckHtml(textareaName, contentKey) {
@@ -347,6 +355,7 @@ async function buildStepContentFieldsHtml(stepType, contentConfig) {
                        placeholder="${escapeHtml(field.placeholder || '')}"
                        style="width:100%;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:13px;"${required}>
                 ${field.hint ? `<small style="color:var(--text-3);">${escapeHtml(field.hint)}</small>` : ''}
+                ${appendTemplateVarCheckHtml(`content_${field.key}`, field.key)}
             </div>
         `);
     }

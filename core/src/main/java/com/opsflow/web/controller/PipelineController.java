@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opsflow.common.exception.NotFoundException;
 import com.opsflow.api.dto.PipelineDTO;
 import com.opsflow.api.dto.PipelineStepDTO;
+import com.opsflow.integration.pipeline.PipelineTemplateStructureChecker;
 import com.opsflow.common.constant.PipelineTypes;
 import com.opsflow.common.exception.BusinessException;
 import com.opsflow.common.util.RequiredFields;
@@ -356,6 +357,12 @@ public class PipelineController {
             PipelineStepDTO step = steps.get(i);
             if (step == null || (step.getStepTemplateId() == null && !StringUtils.hasText(step.getStepType()))) {
                 throw new BusinessException("第 " + (i + 1) + " 个步骤未选择步骤定义");
+            }
+            // 步骤覆盖的 Dockerfile / Deployment / Service 正文和文件模版一样做结构检查
+            String reason = PipelineTemplateStructureChecker.rejectReasonForStepContent(step.getParameters());
+            if (reason != null) {
+                String name = StringUtils.hasText(step.getStepName()) ? "「" + step.getStepName().trim() + "」" : "";
+                throw new BusinessException("第 " + (i + 1) + " 个步骤" + name + "的 " + reason);
             }
         }
     }

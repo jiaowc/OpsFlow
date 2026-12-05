@@ -24,6 +24,11 @@ import java.util.regex.Pattern;
  * 变量清单必须和 {@link PipelineTemplateRenderer#buildVariables} 以及
  * PipelineJobRunner#buildContext 写入的参数保持一致，新增变量时两边一起改。
  * </p>
+ * <p>
+ * 也检查步骤里的命令字段（type 见 {@link StepCommandVariables}）：变量清单换成该命令实际替换的，
+ * 命令交给 shell 执行，所以 $X、$(cmd) 和平台不认识的 ${X} 按 shell 写法列为「原样保留」，
+ * 只有看起来想用平台变量却不会被替换的写法才提示。
+ * </p>
  */
 public final class PipelineTemplateVariableChecker {
 
@@ -32,6 +37,7 @@ public final class PipelineTemplateVariableChecker {
     public static final String TYPE_SERVICE = "service";
 
     private static final String MSG_UNKNOWN = "不是平台支持的变量，渲染时不会被替换";
+    private static final String MSG_UNKNOWN_COMMAND = "不是平台变量，平台不会替换，执行时交给 shell 取值（shell 里没有这个变量时为空）";
 
     /** ${...}，不跨行 */
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([^}\\r\\n]*)\\}");
@@ -42,6 +48,8 @@ public final class PipelineTemplateVariableChecker {
             "\\{\\{\\s*(\\w+)\\s*\\}\\}|\\$\\((\\w+)\\)|(?<![$\\w{])\\{(\\w+)\\}(?!\\})|\\$(\\w+)");
     private static final Pattern IDENTIFIER_HEAD = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*");
     private static final Pattern UPPER_CASE_NAME = Pattern.compile("^[A-Z_][A-Z0-9_]*$");
+    /** 命令里的 shell 变量 $NAME 和命令替换 $(...)（不含嵌套括号） */
+    private static final Pattern SHELL_REFERENCE = Pattern.compile("\\$[A-Za-z_][A-Za-z0-9_]*|\\$\\([^()\\r\\n]*\\)");
     private static final Pattern DOCKER_DECLARATION = Pattern.compile("^\\s*(ARG|ENV)\\s+(.+)$", Pattern.CASE_INSENSITIVE);
 
     /** 常见的习惯叫法 → 平台变量名（键为去掉分隔符后的小写） */
@@ -70,11 +78,14 @@ public final class PipelineTemplateVariableChecker {
     }
 
     /**
-     * 某类模版支持的全部变量，顺序即展示顺序。
+     * 某类模版（或步骤命令）支持的全部变量，顺序即展示顺序。
      *
-     * @param type dockerfile / deployment / service
+     * @param type dockerfile / deployment / service，或 {@link StepCommandVariables} 的命令类型
      */
     public static List<TemplateVariableCheckDTO.Variable> supportedVariables(String type) {
+        if (StepCommandVariables.isCommandType(type)) {
+            return StepCommandVariables.supportedVariables(type);
+        }
         boolean dockerfile = TYPE_DOCKERFILE.equals(type);
         String imageCondition = dockerfile ? null : "需要前面有镜像构建步骤，或由上线任务带入镜像";
         String namespaceCondition = "需要环境配置了 K8s 命名空间";
@@ -101,7 +112,7 @@ public final class PipelineTemplateVariableChecker {
         return list;
     }
 
-    private static void add(List<TemplateVariableCheckDTO.Variable> list, String name, String description, String condition) {
+    static void add(List<TemplateVariableCheckDTO.Variable> list, String name, String description, String condition) {
         TemplateVariableCheckDTO.Variable variable = new TemplateVariableCheckDTO.Variable();
         variable.setName(name);
         variable.setDescription(description);
@@ -169,6 +180,8 @@ public final class PipelineTemplateVariableChecker {
     /** 一次检查过程中的累积状态 */
     private static final class Scan {
         private final String type;
+        /** 检查的是步骤命令而不是模版 */
+        private final boolean command;
         private final Map<String, TemplateVariableCheckDTO.Variable> catalog = new LinkedHashMap<>();
         private final Set<String> declared = new LinkedHashSet<>();
         private final Map<String, TemplateVariableCheckDTO.Issue> issues = new LinkedHashMap<>();
@@ -177,6 +190,7 @@ public final class PipelineTemplateVariableChecker {
 
         private Scan(String type) {
             this.type = type;
+            this.command = StepCommandVariables.isCommandType(type);
             for (TemplateVariableCheckDTO.Variable variable : supportedVariables(type)) {
                 catalog.put(variable.getName(), variable);
             }
@@ -199,7 +213,18 @@ public final class PipelineTemplateVariableChecker {
                 if (name == null || !catalog.containsKey(name) || declared.contains(name)) {
                     continue;
                 }
-                addIssue(other.group(), lineNumber, "这种写法平台不会替换", name);
+                addIssue(other.group(), lineNumber, command && other.group().startsWith("$")
+                        ? "这是 shell 的写法，平台不会替换；要用平台变量请写成 ${" + name + "}"
+                        : "这种写法平台不会替换", name);
+            }
+
+            if (command) {
+                Matcher shell = SHELL_REFERENCE.matcher(line);
+                while (shell.find()) {
+                    if (!issues.containsKey(shell.group())) {
+                        passthrough.add(shell.group());
+                    }
+                }
             }
         }
 
@@ -260,6 +285,12 @@ public final class PipelineTemplateVariableChecker {
                 passthrough.add(placeholder);
                 return;
             }
+            if (command) {
+                String elsewhere = StepCommandVariables.availableElsewhere(type, name);
+                addIssue(placeholder, lineNumber, elsewhere == null ? MSG_UNKNOWN_COMMAND
+                        : "这个命令里平台不会替换它（只在" + elsewhere + "里可用），执行时交给 shell 取值，通常为空", suggest(name));
+                return;
+            }
             addIssue(placeholder, lineNumber, MSG_UNKNOWN, suggest(name));
         }
 
@@ -267,7 +298,7 @@ public final class PipelineTemplateVariableChecker {
          * 只在特定位置才有值的变量，给出比「不支持」更具体的说明。
          */
         private String specialHint(String name) {
-            if ("baseImage".equals(name)) {
+            if ("baseImage".equals(name) && !command) {
                 return "「基础镜像」不会作为变量注入，请在 FROM 后直接写镜像名";
             }
             if (!TYPE_DOCKERFILE.equals(type)) {
