@@ -27,7 +27,7 @@ function showServiceInstances(jobId, title) {
             <div id="instanceTable"></div>
             <div id="instancePanel" class="instance-panel" style="display:none;"></div>
         </div>`;
-    window.showModal(`${t('instances.title')} · ${escapeHtml(title || '')}`, content);
+    window.showModal(`${t('instances.title')} · ${escapeHtml(title || '')}`, content, null, { size: 'full' });
     loadServiceInstances();
 }
 

@@ -386,16 +386,18 @@ function showAddComponentModal() {
     
     const content = `
         <form id="createComponentForm">
-            <div class="form-item">
-                <label>${t('system.component.name')}${REQUIRED_MARK}</label>
-                <input type="text" name="name" placeholder="${t('system.component.namePlaceholder')}" required>
-            </div>
-            <div class="form-item">
-                <label>${t('system.component.type')}${REQUIRED_MARK}</label>
-                <select name="type" required>
-                    <option value="">${t('system.component.selectType')}</option>
-                    ${componentTypeOptionsHtml('')}
-                </select>
+            <div class="form-grid">
+                <div class="form-item">
+                    <label>${t('system.component.name')}${REQUIRED_MARK}</label>
+                    <input type="text" name="name" placeholder="${t('system.component.namePlaceholder')}" required>
+                </div>
+                <div class="form-item">
+                    <label>${t('system.component.type')}${REQUIRED_MARK}</label>
+                    <select name="type" required>
+                        <option value="">${t('system.component.selectType')}</option>
+                        ${componentTypeOptionsHtml('')}
+                    </select>
+                </div>
             </div>
             <div class="form-item">
                 <label>${t('system.component.url')}${REQUIRED_MARK}</label>
@@ -443,7 +445,7 @@ function showAddComponentModal() {
             console.error('Create component error:', error);
             notify((t('common.createFailed') + ': ') + (error.message || t('common.networkError')));
         }
-    });
+    }, { size: 'md' });
 
     setTimeout(() => {
         bindComponentUrlHint(document.getElementById('createComponentForm'));
@@ -536,15 +538,17 @@ window.editComponent = editComponent;
 function showEditComponentModal(component) {
     const content = `
         <form id="editComponentForm">
-            <div class="form-item">
-                <label>${t('system.component.name')}${REQUIRED_MARK}</label>
-                <input type="text" name="name" value="${escapeHtml(component.name || '')}" required>
-            </div>
-            <div class="form-item">
-                <label>${t('system.component.type')}${REQUIRED_MARK}</label>
-                <select name="type" id="editComponentTypeSelect" required>
-                    ${componentTypeOptionsHtml(component.type)}
-                </select>
+            <div class="form-grid">
+                <div class="form-item">
+                    <label>${t('system.component.name')}${REQUIRED_MARK}</label>
+                    <input type="text" name="name" value="${escapeHtml(component.name || '')}" required>
+                </div>
+                <div class="form-item">
+                    <label>${t('system.component.type')}${REQUIRED_MARK}</label>
+                    <select name="type" id="editComponentTypeSelect" required>
+                        ${componentTypeOptionsHtml(component.type)}
+                    </select>
+                </div>
             </div>
             <div class="form-item">
                 <label>${t('system.component.url')}${REQUIRED_MARK}</label>
@@ -596,7 +600,7 @@ function showEditComponentModal(component) {
         } catch (error) {
             notify((t('common.updatedFailed') + ': ') + error.message);
         }
-    });
+    }, { size: 'md' });
 
     setTimeout(() => {
         bindComponentUrlHint(document.getElementById('editComponentForm'));
@@ -862,7 +866,7 @@ function buildPipelineNodeSectionHtml(pipeline) {
         </div>
         <div style="border: 1px solid #bbf7d0; border-radius: 6px; padding: 16px; background: #f0fdf4;">
             <h4 style="margin: 0 0 12px 0; color: #15803d;">${t('system.pipeline.cdPhase')}</h4>
-            <div class="form-item">
+            <div class="form-item field-md">
                 <label>${t('system.pipeline.deployNode')}</label>
                 <select name="deployNodeId">${renderPipelineNodeSelectOptions('deploy', pipeline.deployNodeId)}</select>
                 <small style="color:var(--text-3);display:block;margin-top:4px;">${t('system.pipeline.deployNodeHint')}</small>
@@ -1205,7 +1209,7 @@ async function showAddPipelineModal() {
                 <label>${t('system.pipeline.name')}${REQUIRED_MARK}</label>
                 <input type="text" name="name" placeholder="${t('system.pipeline.namePlaceholder')}" required>
             </div>
-            <div class="form-item">
+            <div class="form-item field-md">
                 <label>${t('system.pipeline.type')}${REQUIRED_MARK}</label>
                 <select name="pipelineType" required>
                     <option value="cicd" selected>${t('system.pipeline.typeCicd')}</option>
@@ -1214,7 +1218,7 @@ async function showAddPipelineModal() {
                 </select>
                 <small style="color:#6b7280;">${t('system.pipeline.typeHint')}</small>
             </div>
-            <div class="form-item">
+            <div class="form-item field-sm">
                 <label>${t('common.status')}</label>
                 <select name="status">
                     <option value="1" selected>${t('common.enabled')}</option>
@@ -1354,7 +1358,7 @@ async function showEditPipelineModal(pipeline) {
                 <label>${t('system.pipeline.name')}${REQUIRED_MARK}</label>
                 <input type="text" name="name" value="${escapeHtml(pipeline.name || '')}" required>
             </div>
-            <div class="form-item">
+            <div class="form-item field-md">
                 <label>${t('system.pipeline.type')}${REQUIRED_MARK}</label>
                 <select name="pipelineType" required>
                     <option value="cicd" ${currentType === 'cicd' ? 'selected' : ''}>${t('system.pipeline.typeCicd')}</option>
@@ -1363,7 +1367,7 @@ async function showEditPipelineModal(pipeline) {
                 </select>
                 <small style="color:#6b7280;">${t('system.pipeline.typeHint')}</small>
             </div>
-            <div class="form-item">
+            <div class="form-item field-sm">
                 <label>${t('common.status')}</label>
                 <select name="status">
                     <option value="1" ${pipeline.status !== 0 ? 'selected' : ''}>${t('common.enabled')}</option>
@@ -1453,7 +1457,7 @@ async function addPipelineStepRef(phase, selectedTemplateId, preservedOverrides,
                     <button type="button" class="btn-danger" onclick="window.removePipelineStep(${escapeHtml(JSON.stringify(stepId))})" style="padding:2px 8px;font-size:12px;">${t('common.delete')}</button>
                 </div>
             </div>
-            <div class="form-item" style="margin:0;">
+            <div class="form-item field-md" style="margin:0;">
                 <label style="font-size:12px;display:block;margin-bottom:4px;">${t('system.pipeline.selectStepDef')}${REQUIRED_MARK}</label>
                 <select name="stepTemplateId_${escapeHtml(stepId)}" required style="width:100%;"
                         onchange="window.onPipelineStepDefChange(${escapeHtml(JSON.stringify(stepId))})">

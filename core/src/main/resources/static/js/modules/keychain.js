@@ -208,7 +208,7 @@ function showCreateCredentialModal() {
                 <label>${t('keychain.form.name')}${REQUIRED_MARK}</label>
                 <input type="text" name="name" required placeholder="${t('keychain.form.namePlaceholder')}">
             </div>
-            <div class="form-item">
+            <div class="form-item field-sm">
                 <label>${t('keychain.form.type')}${REQUIRED_MARK}</label>
                 <select name="credentialType" id="credentialTypeSelect" onchange="onCredentialTypeChange()" required>
                     <option value="">${t('keychain.form.selectType')}</option>
@@ -252,7 +252,7 @@ function showCreateCredentialModal() {
         } catch (error) {
             notify((t('common.createFailed') + ': ') + error.message);
         }
-    });
+    }, { size: 'sm' });
 }
 window.showCreateCredentialModal = showCreateCredentialModal;
 
@@ -267,7 +267,7 @@ async function editCredential(id) {
                     <label>${t('keychain.form.name')}${REQUIRED_MARK}</label>
                     <input type="text" name="name" value="${escapeHtml(credential.name || '')}" required>
                 </div>
-                <div class="form-item">
+                <div class="form-item field-sm">
                     <label>${t('keychain.form.type')}</label>
                     <input type="text" value="${escapeHtml(getCredentialTypeLabel(credential.credentialType))}" disabled>
                 </div>
@@ -278,7 +278,7 @@ async function editCredential(id) {
                     <label>${t('common.description')}</label>
                     <textarea name="description" rows="2">${escapeHtml(credential.description || '')}</textarea>
                 </div>
-                <div class="form-item">
+                <div class="form-item field-sm">
                     <label>${t('common.status')}</label>
                     <select name="status">
                         <option value="1" ${credential.status === 1 ? 'selected' : ''}>${t('common.enabled')}</option>
@@ -309,7 +309,7 @@ async function editCredential(id) {
             } else {
                 notify((t('common.updateFailed') + ': ') + await handleApiError(updateResp));
             }
-        });
+        }, { size: 'sm' });
     } catch (error) {
         notify((t('common.loadFailed') + ': ') + error.message);
     }
@@ -404,7 +404,7 @@ function buildComponentCredentialField(component) {
     const selectedId = component.credentialId || '';
     const useKeychain = !!selectedId;
     return `
-        <div class="form-item">
+        <div class="form-item field-md">
             <label>${t('keychain.component.link')}</label>
             <select name="credentialId" id="componentCredentialSelect" onchange="onComponentCredentialChange()">
                 <option value="">${t('common.loading')}</option>
@@ -412,7 +412,7 @@ function buildComponentCredentialField(component) {
             <small style="color:#6b7280;">${t('keychain.component.linkHint')}</small>
         </div>
         <div id="componentManualAuthSection" style="display:${useKeychain ? 'none' : 'block'};">
-            <div class="form-item">
+            <div class="form-item field-md">
                 <label>${t('keychain.component.authType')}${REQUIRED_MARK}</label>
                 <select name="authType" id="authTypeSelect" onchange="window.updateAuthConfigFields()" ${useKeychain ? '' : 'required'}>
                     <option value="">${t('keychain.component.selectAuthType')}</option>

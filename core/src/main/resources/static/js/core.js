@@ -858,16 +858,32 @@ function isGenericModalOpen() {
     return !!(container && container.querySelector('.modal-overlay[data-generic-modal]'));
 }
 
+/** 弹窗宽度档（style.css 的 .modal-sm～.modal-full）及旧写法的别名 */
+const MODAL_SIZES = ['sm', 'md', 'lg', 'xl', 'full'];
+const MODAL_SIZE_ALIASES = { small: 'sm', medium: 'md', large: 'lg' };
+
+/** size 转成档位类名；不传或未知值返回空串，宽度保持公共 .modal 的 800 */
+function modalSizeClass(size) {
+    if (typeof size !== 'string') return '';
+    const key = MODAL_SIZE_ALIASES[size] || size;
+    return MODAL_SIZES.includes(key) ? 'modal-' + key : '';
+}
+
 /**
  * 打开通用弹窗。
  * @param {string} title 已转义的标题 HTML
  * @param {string} content 已转义的内容 HTML
  * @param {Function} [onConfirm] 点「确定」或在表单里回车时调用；不传则只有「取消」
- * @param {Object} [options]
+ * @param {Object|string} [options] 也可以直接传 size 字符串（旧写法，如 'medium'）
+ * @param {string} [options.size] 宽度档：sm 520 / md 640 / lg 800 / xl 1100 / full 1180，
+ *   也认 small / medium / large；不传或未知值保持 800。选档见 docs/DEVELOPMENT.md「弹窗选档」
  * @param {Function} [options.onLocaleChange] 弹窗开着时切换了语言就调用它，用新语言重绘（通常是再调一次 showModal）；
  *   不传时切换语言不重绘。表单弹窗重绘会丢掉已填内容，一般只给只读的详情类弹窗传
  */
 function showModal(title, content, onConfirm, options) {
+    // 兼容旧写法：第 4 个参数直接传 'medium' 等字符串
+    if (typeof options === 'string') options = { size: options };
+    const sizeClass = modalSizeClass(options && options.size);
     const modalContainer = document.getElementById('modalContainer');
     if (!isGenericModalOpen()) {
         const active = document.activeElement;
@@ -876,7 +892,7 @@ function showModal(title, content, onConfirm, options) {
     }
     modalContainer.innerHTML = `
         <div class="modal-overlay" data-generic-modal onclick="closeModal(event)">
-            <div class="modal" role="dialog" aria-modal="true" tabindex="-1" onclick="event.stopPropagation()">
+            <div class="modal${sizeClass ? ' ' + sizeClass : ''}" role="dialog" aria-modal="true" tabindex="-1" onclick="event.stopPropagation()">
                 <div class="modal-header">
                     <h3>${/* html-safe: 约定：标题由调用方传入已转义的 HTML */ title}</h3>
                     <button class="modal-close" onclick="closeModal()">&times;</button>

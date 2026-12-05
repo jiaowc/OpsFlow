@@ -96,7 +96,7 @@ async function showCreateEnvModal() {
                 <label>${t('environments.form.namespace')}</label>
                 <input type="text" name="k8sNamespace">
             </div>
-            <div class="form-item">
+            <div class="form-item field-sm">
                 <label>${t('environments.form.type')}${REQUIRED_MARK}</label>
                 <select name="envType" required>
                     <option value="nonprod" selected>${t('environments.type.nonprod')}</option>
@@ -131,7 +131,7 @@ async function showCreateEnvModal() {
         } catch (error) {
             notify(t('common.createFailed') + ': ' + error.message, 'error');
         }
-    });
+    }, { size: 'sm' });
     if (typeof loadClustersForSelect === 'function') {
         await loadClustersForSelect();
     }
@@ -167,14 +167,14 @@ async function editEnv(id) {
                     <label>${t('environments.form.namespace')}</label>
                     <input type="text" name="k8sNamespace" value="${escapeHtml(env.k8sNamespace || '')}">
                 </div>
-                <div class="form-item">
+                <div class="form-item field-sm">
                     <label>${t('environments.form.type')}${REQUIRED_MARK}</label>
                     <select name="envType" required>
                         <option value="nonprod" ${String(env.envType || '').toLowerCase() !== 'prod' ? 'selected' : ''}>${t('environments.type.nonprod')}</option>
                         <option value="prod" ${String(env.envType || '').toLowerCase() === 'prod' ? 'selected' : ''}>${t('environments.type.prod')}</option>
                     </select>
                 </div>
-                <div class="form-item">
+                <div class="form-item field-sm">
                     <label>${t('common.status')}</label>
                     <select name="status">
                         <option value="1" ${env.status === 1 ? 'selected' : ''}>${t('common.enabled')}</option>
@@ -212,7 +212,7 @@ async function editEnv(id) {
             } catch (error) {
                 notify(t('common.updateFailed') + ': ' + error.message, 'error');
             }
-        });
+        }, { size: 'sm' });
         if (typeof loadClustersForSelect === 'function') {
             await loadClustersForSelect(env.clusterId);
         }
