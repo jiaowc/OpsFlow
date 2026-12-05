@@ -105,7 +105,7 @@ window.toggleNodeRowMenu = toggleNodeRowMenu;
 // 显示添加节点模态框
 function showCreateNodeModal() {
     const content = `
-        <form id="createNodeForm">
+        <form id="createNodeForm" class="form-grid">
             <div class="form-item">
                 <label>${t('nodes.form.name')}${REQUIRED_MARK}</label>
                 <input type="text" name="name" required>
@@ -118,26 +118,28 @@ function showCreateNodeModal() {
                     <option value="deploy">${t('nodes.type.deploy')}</option>
                 </select>
             </div>
-            <div class="form-item">
+            <div class="form-item span-all">
                 <label>${t('nodes.form.labels')}</label>
                 <input type="text" name="label">
             </div>
-            <div class="form-item">
+            <div class="form-item span-all">
                 <label>${t('common.description')}</label>
                 <textarea name="description" rows="2"></textarea>
             </div>
-            <div class="form-item">
-                <label>${t('nodes.form.host')}${REQUIRED_MARK}</label>
-                <input type="text" name="host" placeholder="${t('nodes.form.hostPlaceholder')}" required>
+            <div class="form-grid cols-narrow-last span-all">
+                <div class="form-item">
+                    <label>${t('nodes.form.host')}${REQUIRED_MARK}</label>
+                    <input type="text" name="host" placeholder="${t('nodes.form.hostPlaceholder')}" required>
+                </div>
+                <div class="form-item">
+                    <label>${t('nodes.form.port')}</label>
+                    <input type="number" name="port" value="22" min="1" max="65535">
+                </div>
             </div>
-            <div class="form-item">
+            <div class="form-item span-all">
                 <label>${t('nodes.form.workDir')}</label>
                 <input type="text" name="workDir" value="${DEFAULT_NODE_WORK_DIR}" placeholder="${DEFAULT_NODE_WORK_DIR}">
                 <small style="color:var(--text-3);display:block;margin-top:4px;">${t('nodes.form.workDirHint')}</small>
-            </div>
-            <div class="form-item">
-                <label>${t('nodes.form.port')}</label>
-                <input type="number" name="port" value="22" min="1" max="65535">
             </div>
             <div class="form-item">
                 <label>${t('nodes.form.authType')}${REQUIRED_MARK}</label>
@@ -151,11 +153,11 @@ function showCreateNodeModal() {
                 <label>${t('nodes.form.username')}${REQUIRED_MARK}</label>
                 <input type="text" name="username" required>
             </div>
-            <div id="nodePasswordFields" class="form-item" style="display: none;">
+            <div id="nodePasswordFields" class="form-item span-all" style="display: none;">
                 <label>${t('nodes.form.password')}${REQUIRED_MARK}</label>
                 <input type="password" name="password" placeholder="${t('nodes.msg.passwordRequired')}"><!-- required-mark-dynamic：按认证方式切换 required，见 toggleNodeAuthFields -->
             </div>
-            <div id="nodePrivateKeyFields" style="display: none;">
+            <div id="nodePrivateKeyFields" class="span-all" style="display: none;">
                 <div class="form-item">
                     <label>${t('nodes.form.privateKey')}${REQUIRED_MARK}</label>
                     <textarea name="privateKey" rows="8" placeholder="${t('nodes.form.privateKeyPlaceholder')}"></textarea><!-- required-mark-dynamic：按认证方式切换 required，见 toggleNodeAuthFields -->
@@ -226,7 +228,7 @@ function showCreateNodeModal() {
         } catch (error) {
             notify((t('common.createFailed') + ': ') + error.message);
         }
-    });
+    }, { size: 'md' });
 }
 
 // 切换节点认证方式字段显示
@@ -266,7 +268,7 @@ async function editNode(id) {
         const node = await response.json();
         
         const content = `
-            <form id="editNodeForm">
+            <form id="editNodeForm" class="form-grid">
                 <div class="form-item">
                     <label>${t('nodes.form.name')}${REQUIRED_MARK}</label>
                     <input type="text" name="name" value="${escapeHtml(node.name || '')}" required>
@@ -279,26 +281,28 @@ async function editNode(id) {
                         <option value="deploy" ${node.nodeType === 'deploy' ? 'selected' : ''}>${t('nodes.type.deploy')}</option>
                     </select>
                 </div>
-                <div class="form-item">
+                <div class="form-item span-all">
                     <label>${t('nodes.form.labels')}</label>
                     <input type="text" name="label" value="${escapeHtml(node.label || '')}">
                 </div>
-                <div class="form-item">
+                <div class="form-item span-all">
                     <label>${t('common.description')}</label>
                     <textarea name="description" rows="2">${escapeHtml(node.description || '')}</textarea>
                 </div>
-                <div class="form-item">
-                    <label>${t('nodes.form.host')}${REQUIRED_MARK}</label>
-                    <input type="text" name="host" value="${escapeHtml(node.host || '')}" placeholder="${t('nodes.form.hostPlaceholder')}" required>
+                <div class="form-grid cols-narrow-last span-all">
+                    <div class="form-item">
+                        <label>${t('nodes.form.host')}${REQUIRED_MARK}</label>
+                        <input type="text" name="host" value="${escapeHtml(node.host || '')}" placeholder="${t('nodes.form.hostPlaceholder')}" required>
+                    </div>
+                    <div class="form-item">
+                        <label>${t('nodes.form.port')}</label>
+                        <input type="number" name="port" value="${node.port || 22}" min="1" max="65535">
+                    </div>
                 </div>
-                <div class="form-item">
+                <div class="form-item span-all">
                     <label>${t('nodes.form.workDir')}</label>
                     <input type="text" name="workDir" value="${escapeHtml(normalizeNodeWorkDir(node.workDir))}" placeholder="${escapeHtml(DEFAULT_NODE_WORK_DIR)}">
                     <small style="color:var(--text-3);display:block;margin-top:4px;">${t('nodes.form.workDirHint')}</small>
-                </div>
-                <div class="form-item">
-                    <label>${t('nodes.form.port')}</label>
-                    <input type="number" name="port" value="${node.port || 22}" min="1" max="65535">
                 </div>
                 <div class="form-item">
                     <label>${t('nodes.form.authType')}${REQUIRED_MARK}</label>
@@ -312,11 +316,11 @@ async function editNode(id) {
                     <label>${t('nodes.form.username')}${REQUIRED_MARK}</label>
                     <input type="text" name="username" value="${escapeHtml(node.username || '')}" required>
                 </div>
-                <div id="editNodePasswordFields" class="form-item" style="display: ${node.authType === 'password' ? 'block' : 'none'};">
+                <div id="editNodePasswordFields" class="form-item span-all" style="display: ${node.authType === 'password' ? 'block' : 'none'};">
                     <label>${t('nodes.form.password')}</label>
                     <input type="password" name="password" placeholder="${t('nodes.form.passwordKeep')}">
                 </div>
-                <div id="editNodePrivateKeyFields" style="display: ${node.authType === 'private_key' ? 'block' : 'none'};">
+                <div id="editNodePrivateKeyFields" class="span-all" style="display: ${node.authType === 'private_key' ? 'block' : 'none'};">
                     <div class="form-item">
                         <label>${t('nodes.form.privateKey')}</label>
                         <textarea name="privateKey" rows="8" placeholder="${node.hasPrivateKey ? t('nodes.form.privateKeySaved') : t('nodes.form.privateKeyPaste')}"></textarea>
@@ -385,7 +389,7 @@ async function editNode(id) {
             } catch (error) {
                 notify((t('nodes.msg.updateFailed') + ': ') + error.message);
             }
-        });
+        }, { size: 'md' });
     } catch (error) {
         notify((t('nodes.msg.detailFailed') + ': ') + error.message);
     }
@@ -438,7 +442,7 @@ async function checkNodeEnvironment(id, nodeName, nodeType) {
             ${t(isDeploy ? 'nodes.check.runningDeploy' : 'nodes.check.runningBuild', { name: '<strong>' + escapeHtml(nodeName || '') + '</strong>' })}
         </div>
     `;
-    showModal(modalTitle, loadingContent, null, 'medium');
+    showModal(modalTitle, loadingContent, null, { size: 'md' });
 
     try {
         const response = await fetch(`/api/node/${id}/check-env`, { method: 'POST' });

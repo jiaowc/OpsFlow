@@ -107,7 +107,7 @@ async function showProjectFormModal(projectId) {
                 <label>${t('common.description')}</label>
                 <textarea name="description" rows="3">${escapeHtml(project.description || '')}</textarea>
             </div>
-            <div class="form-item">
+            <div class="form-item field-md">
                 <label>${t('projects.form.owner')}</label>
                 <select name="ownerUserId">
                     <option value="">${t('common.notSet')}</option>
@@ -141,7 +141,7 @@ async function showProjectFormModal(projectId) {
         } catch (e) {
             notify((t('common.saveFailed') + ': ') + e.message);
         }
-    });
+    }, { size: 'sm' });
 }
 window.showProjectFormModal = showProjectFormModal;
 

@@ -1320,6 +1320,7 @@ body.error-page {
     margin-bottom: 24px;
 }
 
+/* 旧的自动列数栅格：目前没有页面使用，为兼容私有扩展先保留；新表单请用下面的 .form-grid（列数固定、可控） */
 .form-row {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
@@ -1396,10 +1397,36 @@ body.error-page {
     line-height: 1.5;
 }
 
+/* 表单两列栅格：字段按模板里的顺序从左到右、从上到下排（要并排的字段在模板里相邻，Tab 顺序与视觉一致，不用 CSS order）。
+   .span-all 占整行；cols-narrow-first「短｜长」（环境｜服务），cols-narrow-last「长｜短」（主机｜端口）。
+   栅格也可以嵌在单列表单里只排其中一行（外层加 span-all 或直接放在 form 下） */
+.form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+    align-content: start;
+}
+.form-grid > * { min-width: 0; }
+.form-grid > .span-all { grid-column: 1 / -1; }
+.form-grid.cols-narrow-first { grid-template-columns: 200px minmax(0, 1fr); }
+.form-grid.cols-narrow-last { grid-template-columns: minmax(0, 1fr) 160px; }
+
+/* 单列表单里的短字段：只限最大宽度，不改弹窗宽度；放进 .form-grid 的字段不用加（两列里再限宽边缘会参差） */
+.form-item.field-xs > :is(input, select) { max-width: 160px; }   /* 端口、超时、并发数 */
+.form-item.field-sm > :is(input, select) { max-width: 240px; }   /* 状态、类型、来源、认证方式 */
+.form-item.field-md > :is(input, select, .searchable-select) { max-width: 360px; }   /* 名称、负责人、项目、环境 */
+
 /* 弹窗里最后一项不再留底部间距，由弹窗自己控制 */
-.modal-body > form > .form-item:last-child,
+.modal-body > form:not(.form-grid) > .form-item:last-child,
 .modal-body > .form-item:last-child {
     margin-bottom: 0;
+}
+
+/* 两列栅格在弹窗末尾时，最后一行可能有两格：每格都带 16px 底部间距，用负外边距整体抵掉 */
+.modal-body > .form-grid:last-child,
+.modal-body > form > .form-grid:last-child,
+.modal-body > form.form-grid {
+    margin-bottom: -16px;
 }
 
 /* 下拉框统一箭头样式 */
@@ -1915,6 +1942,7 @@ td .btn-success {
     font-weight: 600;
 }
 
+/* 运行实例弹窗已改为 showModal(..., { size: 'full' })；这条兼容旧版脚本，保留一个版本后删除 */
 .modal:has(.instance-view) {
     width: min(1180px, 95vw);
     max-width: 95vw;
@@ -2553,6 +2581,14 @@ td .btn-success {
 }
 
 /* 弹窗打开时焦点落在弹窗本身（便于 Tab 和 Esc），不画焦点框 */
+/* 弹窗宽度档（showModal 的 options.size）：不传就是上面的 800，窄窗口下不超过视口。
+   sm 字段少的简单表单；md 字段多、可排两列的表单；lg 列表、代码编辑框、嵌套卡片；xl/full 宽表格和多下拉的行 */
+.modal.modal-sm { max-width: 520px; }
+.modal.modal-md { max-width: 640px; }
+.modal.modal-lg { max-width: 800px; }
+.modal.modal-xl { width: min(1100px, 95vw); max-width: 95vw; }
+.modal.modal-full { width: min(1180px, 95vw); max-width: 95vw; }
+
 .modal:focus {
     outline: none;
 }
