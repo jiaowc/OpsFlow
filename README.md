@@ -183,9 +183,10 @@ java -jar app/target/opsflow.jar                                # 在项目根�
 - [使用文档](docs/USAGE.md)
 - [升级说明](docs/UPGRADE.md)
 - [社区版与企业版的边界](docs/licensing/OPEN_CORE_BOUNDARY.md)
-- [部署文档](docs/deployment/DEPLOYMENT.md)（体验镜像、Docker Compose、外部数据库、上线检查清单）
+- [部署文档](docs/deployment/DEPLOYMENT.md)（jar 包、docker 单服务、docker-compose 一体、体验镜像、上线检查清单）
 - [技术架构](docs/ARCHITECTURE.md)
 - [开发指南](docs/DEVELOPMENT.md)
+- [参与贡献](CONTRIBUTING.md)（Issue、PR 流程和要求）
 - [配置说明](config/README.md)
 - [数据库脚本说明](scripts/database/README.md)
 

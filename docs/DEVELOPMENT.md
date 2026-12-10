@@ -1,6 +1,6 @@
 # 开发指南
 
-面向贡献者：搭本地环境、构建、测试、提交。代码结构和关键机制见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+面向贡献者：搭本地环境、构建、测试、提交。代码结构和关键机制见 [ARCHITECTURE.md](ARCHITECTURE.md)；Issue、PR 的流程和要求见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
 ## 1. 本地环境
 
