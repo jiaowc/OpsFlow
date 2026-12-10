@@ -147,14 +147,15 @@ mvn -B test -pl core -Dtest=SomeServiceTest    # 只跑一个测试类
 - 测试在 `core/src/test`，按 `common` / `config` / `integration` / `service` / `spi` / `web` 分目录，不依赖外部 MySQL。
 - `spi/CoreDoesNotDependOnCommercialCodeTest` 是守护测试：核心源码里出现商业代码的引用就失败。新增代码不要引用核心以外的模块。
 
-CI（`.github/workflows/ci.yml`）在每次 push 和 PR 上执行，image 要等 lint、test、frontend 都通过才跑。每个任务都设了超时（lint、frontend 10 分钟，test 30 分钟，image 60 分钟），卡住时不会等满 GitHub 默认的 6 小时：
+CI（`.github/workflows/ci.yml`）只手动运行：推送、打 tag、提 PR 都不会自动触发，需要时在 Actions 页 → ci → Run workflow，选分支或 tag。选分支只做检查和试构建；选 `v*` tag 才发布镜像和 Release。image 要等 lint、test、frontend 都通过才跑。每个任务都设了超时（lint、frontend 10 分钟，test 30 分钟，image 60 分钟），卡住时不会等满 GitHub 默认的 6 小时：
 
 | 任务 | 内容 |
 |---|---|
 | lint | `scripts/dev/check-version.sh`（版本号一致性）、`shellcheck`（`scripts/` 下的 `.sh`，error 级别为门禁）、`hadolint`（`Dockerfile`） |
-| test | `mvn -B -ntp verify`（JDK 17）；打 `v*` tag 时先检查 tag、pom 版本与 `VERSION` 一致。`~/.m2/repository` 用 `actions/cache` 缓存，key 是所有 `pom.xml` 的哈希，没命中时按前缀恢复最近一次的缓存（发版改版本号后不会从零下载）；`MAVEN_OPTS` 里调大了下载遇到 429 / 503 时的重试次数和间隔 |
+| test | `mvn -B -ntp verify`（JDK 17）；选 `v*` tag 运行时先检查 tag、pom 版本与 `VERSION` 一致。`~/.m2/repository` 用 `actions/cache` 缓存，key 是所有 `pom.xml` 的哈希，没命中时按前缀恢复最近一次的缓存（发版改版本号后不会从零下载）；`MAVEN_OPTS` 里调大了下载遇到 429 / 503 时的重试次数和间隔 |
 | frontend | `node scripts/dev/run-frontend-tests.js`（Node 24，用 GitHub runner 镜像里预装的 Chrome）；失败时上传截图 |
-| image | 构建程序镜像和体验镜像（只验证能构建，不推送）；打 `v*` tag 时构建双架构并发布 |
+| image | 构建程序镜像和体验镜像（只验证能构建，不推送）；选 `v*` tag 运行时构建双架构并发布 |
+| release | 只在选 `v*` tag 运行时执行：打包 jar，生成三个部署包，上传到该 tag 的 GitHub Release |
 
 ### 前端测试（`scripts/dev/run-frontend-tests.js`）
 
@@ -210,7 +211,7 @@ scripts/dev/ci-local.sh --cpus 2 frontend    # 容器只用 2 核（前端测试
   - `hadolint`：用 CI 同款镜像 `hadolint/hadolint:v2.12.0-debian`，阈值 warning，检查 `Dockerfile` 和 `ee/repo/Dockerfile`。
   - `前端检查`：5 个 `check-*.js`。
   - `前端测试`：`node scripts/dev/run-frontend-tests.js`。有 `ee/core/` 时两者都带 `--ext-module ee/core`，与企业版 CI 的 `check-frontend.sh` 一致。
-  - `后端`：`mvn -B -ntp verify`，`MAVEN_OPTS` 的下载重试参数与 CI 相同。CI 里只在打 tag 时才跑的 tag / VERSION 一致性检查不跑。
+  - `后端`：`mvn -B -ntp verify`，`MAVEN_OPTS` 的下载重试参数与 CI 相同。CI 里只在选 tag 运行时才跑的 tag / VERSION 一致性检查不跑。
   - 每项单独开一个容器。最后一行是汇总，写明每项通过或失败和用时；有任何一项失败，退出码为 1；参数或环境问题，退出码为 2。
 - **环境**：镜像按 `scripts/dev/ci-local/Dockerfile` 构建，对齐 GitHub 的 `ubuntu-latest`：
   - 平台和用户：固定 `linux/amd64`，以 uid 1001 的普通用户运行。
