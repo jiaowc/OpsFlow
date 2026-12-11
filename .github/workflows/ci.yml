@@ -182,7 +182,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           # 两个镜像各用各的缓存，避免互相覆盖
           cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          # 缓存导出失败（如 GHA 缓存服务报 not_found）只告警，不让任务失败；镜像推送不受影响
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }},ignore-error=true
 
   release:
     # 只在选了发版 tag 时运行：打包 jar，生成三个部署包，上传到这个 tag 的 Release（没有就新建）
